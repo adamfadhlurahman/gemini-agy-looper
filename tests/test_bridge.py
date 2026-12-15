@@ -122,16 +122,26 @@ class BridgeCLITests(unittest.TestCase):
             f"Authorization: Bearer supersecrettokenvalue123456\n"
             f"url=postgres://admin:s3cr3tp4ss@db.example.com/prod\n"
             f"openai={fake_sk}\n"
+            "MIDTRANS_SERVER_KEY=SB-Mid-server-1234567890abcdef\n"
+            "WEBHOOK_SIGNING_KEY=whsec_9876543210abcdef\n"
+            "DATA_ENCRYPTION_KEY=enc_key_123456789\n"
             "SAFE_PLACEHOLDER=<your_token>\n"
         )
         redacted, count = redactor.redact_secrets(sample)
-        self.assertGreaterEqual(count, 5)
+        self.assertGreaterEqual(count, 8)
         self.assertNotIn(fake_google, redacted)
         self.assertNotIn(fake_gh, redacted)
         self.assertNotIn("supersecrettokenvalue123456", redacted)
         self.assertNotIn("s3cr3tp4ss", redacted)
         self.assertNotIn(fake_sk, redacted)
+        self.assertNotIn("SB-Mid-server-1234567890abcdef", redacted)
+        self.assertNotIn("whsec_9876543210abcdef", redacted)
+        self.assertNotIn("enc_key_123456789", redacted)
         self.assertIn("<your_token>", redacted)
+
+        for secret_path in (".env", ".env.local", "certs/server.key", "ca.pem", "config/google-credentials.json"):
+            self.assertTrue(redactor.is_sensitive_path(secret_path), f"Expected sensitive: {secret_path}")
+        self.assertFalse(redactor.is_sensitive_path("src/app.py"))
 
     def test_pack_context_auto_discovers_entry_points_and_redacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,6 +172,54 @@ class BridgeCLITests(unittest.TestCase):
             self.assertNotIn("node_modules/junk.js", packet)
             self.assertNotIn(fake_gh, packet)
             self.assertIn("[REDACTED", packet)
+
+    def test_pack_context_hard_excludes_sensitive_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / ".env").write_text("MIDTRANS_SERVER_KEY=SB-Mid-server-secret123\n", encoding="utf-8")
+            (target / "app.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(["pack-context", "--target", str(target), "--files", ".env", "app.py"])
+
+            self.assertEqual(rc, 0)
+            packet = captured[0]
+            self.assertNotIn("SB-Mid-server-secret123", packet)
+            self.assertNotIn("MIDTRANS_SERVER_KEY", packet)
+            self.assertIn("def ok():", packet)
+
+    def test_pack_error_reads_nested_untracked_dir_and_excludes_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            (target / ".env").write_text("MIDTRANS_SERVER_KEY=SB-Mid-server-1234567890abcdef\n", encoding="utf-8")
+            (target / "credentials.json").write_text('{"private_key": "topsecret"}\n', encoding="utf-8")
+            (target / "src").mkdir()
+            (target / "src" / "app.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+            (target / "test_app.py").write_text("from src.app import add\nassert add(2, 3) == 5\n", encoding="utf-8")
+
+            log_file = target / "last_run.log"
+            log_file.write_text(
+                'File "src/app.py", line 2, in add\nAssertionError: -1 != 5\n',
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                rc = cli.main(
+                    ["pack-error", "--target", str(target), "--log", str(log_file), "--cmd", "pytest"]
+                )
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("src/app.py", packet)
+            self.assertIn("return a - b", packet)
+            self.assertNotIn("SB-Mid-server-1234567890abcdef", packet)
+            self.assertNotIn("MIDTRANS_SERVER_KEY", packet)
+            self.assertNotIn("topsecret", packet)
 
     def test_pack_error_captures_staged_and_untracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

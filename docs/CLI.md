@@ -31,12 +31,12 @@ Note that `init` writes `.bridge/run.py` into every initialized project, so `pyt
 
 ## Security & Secret Redaction
 
-Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/ERROR_PACKET.md` or copies to your clipboard, the built-in regex redactor automatically masks:
+Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/ERROR_PACKET.md` or copies to your clipboard, the tool hard-excludes sensitive files (`.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, SSH keys) from context/untracked excerpts and automatically masks:
 - Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe-style keys (`sk-...`), and AWS access keys (`AKIA...` / `ASIA...`)
 - PEM private key blocks (`-----BEGIN ... PRIVATE KEY-----`)
 - `Authorization: Bearer ...` / `Basic ...` headers
 - URI credentials (`protocol://user:password@host`)
-- Environment assignments matching `*API_KEY`, `*SECRET`, `*TOKEN`, `*PASSWORD`, `*PRIVATE_KEY`, `*CLIENT_SECRET`, or `*AUTH_KEY`
+- Environment assignments matching `*API_KEY`, `*SERVER_KEY`, `*ACCESS_KEY`, `*SIGNING_KEY`, `*ENCRYPTION_KEY`, `*SECRET`, `*TOKEN`, `*PASSWORD`, `*PRIVATE_KEY`, `*CLIENT_SECRET`, or `*AUTH_KEY`
 
 Pass `--no-redact` if you explicitly need raw unmasked text in an offline environment.
 

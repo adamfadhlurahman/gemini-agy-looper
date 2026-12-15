@@ -24,7 +24,7 @@ Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn termina
 
 Open any project folder in **Antigravity** (or Claude Code / Cursor) and paste this prompt:
 
-> *"Install `https://github.com/adamfadhlurahman/gemini-agy-looper.git` (use pipx/uv if available, or clone and `pip install --no-deps -e .`) and initialize it in this project."*
+> *"Install `https://github.com/adamfadhlurahman/gemini-agy-looper.git` globally (use `pipx` or `uv` if available, otherwise run `pip install --no-deps git+https://github.com/adamfadhlurahman/gemini-agy-looper.git` or clone into `~/.tools/gemini-agy-looper` — never inside this project folder) and initialize it in this project."*
 
 *(Prefer running it yourself? See [Manual Installation & CLI Reference](docs/CLI.md). Every initialized project also gets `.bridge/run.py`, so AGY never hits `command not found` even without `pipx`.)*
 

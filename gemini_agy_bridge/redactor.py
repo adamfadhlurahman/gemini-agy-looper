@@ -2,7 +2,45 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 import re
+
+_SENSITIVE_FILENAMES = {
+    ".env",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+}
+
+_SENSITIVE_EXTENSIONS = (
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".keystore",
+)
+
+
+def is_sensitive_path(path_str: str) -> bool:
+    """Return True if path matches .env, private keys, or credential files."""
+    normalized = path_str.replace("\\", "/").strip()
+    if not normalized:
+        return False
+    name = PurePosixPath(normalized).name.lower()
+    if name in _SENSITIVE_FILENAMES or name.startswith(".env."):
+        return True
+    if name.endswith(_SENSITIVE_EXTENSIONS):
+        return True
+    if "credentials" in normalized.lower():
+        return True
+    if name.startswith(("id_rsa.", "id_ed25519.")):
+        return True
+    return False
 
 _PLACEHOLDER_VALUES = {
     "...",
@@ -41,7 +79,7 @@ _AUTH_HEADER_RE = re.compile(
 _BEARER_RE = re.compile(r"\b(Bearer\s+)[A-Za-z0-9\-._~+/]{16,}=*")
 _URI_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:\s/@]+:)([^@\s/]+)(@)")
 _ENV_ASSIGN_RE = re.compile(
-    r"(?im)^([ \t]*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CLIENT_SECRET|AUTH_KEY)[A-Z0-9_]*\s*[:=]\s*)(['\"]?)([^\s'\"#]+)\2"
+    r"(?im)^([ \t]*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SERVER_KEY|ACCESS_KEY|SIGNING_KEY|ENCRYPTION_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CLIENT_SECRET|AUTH_KEY)[A-Z0-9_]*\s*[:=]\s*)(['\"]?)([^\s'\"#]+)\2"
 )
 
 

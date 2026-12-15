@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from .clipboard import copy_to_clipboard, read_from_clipboard
-from .redactor import redact_secrets
+from .redactor import is_sensitive_path, redact_secrets
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 ASSETS_ROOT = PACKAGE_ROOT / "assets"
@@ -423,15 +423,20 @@ def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, s
     diff_body = diff_out or "(no tracked diff)" if ok_diff else f"(git unavailable: {diff_out})"
 
     untracked_rel: list[str] = []
-    if ok_status and status_out:
-        for line in status_out.splitlines():
-            if line.startswith("?? "):
-                rel = line[3:].strip().strip('"')
-                top_dir = rel.split("/", 1)[0]
-                if rel and top_dir not in IGNORED_DIRS:
-                    full = target / rel
-                    if full.is_file():
-                        untracked_rel.append(rel)
+    ok_untracked, untracked_out = _run_git(
+        target, ["ls-files", "--others", "--exclude-standard"]
+    )
+    if ok_untracked and untracked_out:
+        for raw_line in untracked_out.splitlines():
+            rel = raw_line.strip().strip('"')
+            if not rel:
+                continue
+            top_dir = rel.split("/", 1)[0]
+            if top_dir in IGNORED_DIRS or is_sensitive_path(rel):
+                continue
+            full = target / rel
+            if full.is_file():
+                untracked_rel.append(rel)
 
     if not untracked_rel:
         return diff_stat, diff_body, ""
@@ -632,6 +637,9 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
             rel = path.resolve().relative_to(target).as_posix()
         except ValueError:
             rel = path.name
+        if not args.no_redact and is_sensitive_path(rel):
+            print(f"Skipped sensitive file: {rel}")
+            continue
         content = path.read_text(encoding="utf-8-sig", errors="replace").strip()
         excerpt = _truncate_text(content, per_file_budget)
         file_sections.append(f"### `{rel}`\n```text\n{excerpt}\n```")
