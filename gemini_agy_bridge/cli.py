@@ -1,0 +1,746 @@
+#!/usr/bin/env python3
+"""Zero-dependency CLI for gemini-agy-bridge (Python 3.10+ stdlib only)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from .clipboard import copy_to_clipboard, read_from_clipboard
+from .redactor import redact_secrets
+
+PACKAGE_ROOT = Path(__file__).resolve().parent
+ASSETS_ROOT = PACKAGE_ROOT / "assets"
+
+DEFAULT_MAX_ERROR_CHARS = 6000
+DEFAULT_MAX_CONTEXT_CHARS = 8000
+MAX_LOG_LINES = 60
+MAX_DIFF_CHARS = 2500
+MAX_STATE_CHARS = 1000
+MAX_TREE_ENTRIES = 120
+
+BRIDGE_TEMPLATE_FILES = (
+    "EXECUTION_BRIEF.md",
+    "STATE.md",
+    "ERROR_PACKET.md",
+    "FIX_BLUEPRINT.md",
+)
+
+AGENT_FILE_MAP: dict[str, tuple[tuple[str, str], ...]] = {
+    "agy": (
+        ("agents/agy/SKILL.md", ".agents/skills/agy-bridge/SKILL.md"),
+        ("agents/agy/bridge-cache-guard.md", ".agents/rules/bridge-cache-guard.md"),
+        ("agents/agy/workflow-bridge-context.md", ".agents/workflows/bridge-context.md"),
+        ("agents/agy/workflow-bridge-exec.md", ".agents/workflows/bridge-exec.md"),
+        ("agents/agy/workflow-bridge-fix.md", ".agents/workflows/bridge-fix.md"),
+    ),
+    "claude": (
+        ("agents/claude/command-bridge-context.md", ".claude/commands/bridge-context.md"),
+        ("agents/claude/command-bridge-exec.md", ".claude/commands/bridge-exec.md"),
+        ("agents/claude/command-bridge-fix.md", ".claude/commands/bridge-fix.md"),
+        ("agents/claude/bridge-cache-guard.md", ".claude/rules/bridge-cache-guard.md"),
+    ),
+    "cursor": (
+        ("agents/cursor/agy-bridge.mdc", ".cursor/rules/agy-bridge.mdc"),
+    ),
+    "codex": (
+        ("agents/codex/SKILL.md", ".agents/skills/agy-bridge/SKILL.md"),
+    ),
+}
+
+IGNORED_DIRS = {
+    ".git",
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "venv",
+    "env",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "dist",
+    "build",
+    ".next",
+    ".nuxt",
+    "target",
+    ".bridge",
+    ".agents",
+    ".claude",
+    ".cursor",
+}
+
+DEFAULT_CONTEXT_CANDIDATES = (
+    "README.md",
+    "pyproject.toml",
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "GEMINI.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+)
+
+BRIEF_MARKERS = ("# execution_brief", "## goal", "## target files", "## verification command")
+FIX_MARKERS = ("# fix_blueprint", "## root cause", "## patch instructions", "## target files")
+
+
+def _truncate_text(text: str, limit: int, marker: str = "\n... [truncated]") -> str:
+    """Truncate text so its length never exceeds limit."""
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    if limit <= len(marker):
+        return text[:limit]
+    return text[: limit - len(marker)] + marker
+
+
+def _truncate_head(text: str, limit: int, marker: str = "... [truncated]\n") -> str:
+    """Keep the tail of text within limit characters."""
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    if limit <= len(marker):
+        return text[-limit:]
+    return marker + text[-(limit - len(marker)) :]
+
+
+def _tail_lines(text: str, max_lines: int = MAX_LOG_LINES) -> str:
+    """Return the last max_lines lines from text."""
+    if not text:
+        return ""
+    lines = text.splitlines()
+    if len(lines) <= max_lines:
+        return "\n".join(lines)
+    return "\n".join(lines[-max_lines:])
+
+
+def _run_git(target: Path, args: list[str]) -> tuple[bool, str]:
+    """Run a read-only git command inside target, failing gracefully."""
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=target,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode == 0:
+            return True, result.stdout.rstrip()
+        err = (result.stderr or result.stdout or "").strip()
+        return False, err or f"git exited with {result.returncode}"
+    except FileNotFoundError:
+        return False, "git not found"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+
+
+def _is_git_repo(target: Path) -> bool:
+    ok, out = _run_git(target, ["rev-parse", "--is-inside-work-tree"])
+    return ok and out.strip() == "true"
+
+
+def _ensure_gitignore_entry(target: Path, entry: str = ".bridge/ERROR_PACKET.md") -> bool:
+    """Ensure entry exists in target/.gitignore. Returns True if modified."""
+    gitignore_path = target / ".gitignore"
+    if gitignore_path.exists():
+        existing = gitignore_path.read_text(encoding="utf-8", errors="replace")
+        lines = [line.strip() for line in existing.splitlines()]
+        if entry in lines:
+            return False
+        prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+        gitignore_path.write_text(f"{existing}{prefix}{entry}\n", encoding="utf-8")
+        return True
+
+    gitignore_path.write_text(f"{entry}\n", encoding="utf-8")
+    return True
+
+
+def _resolve_agents(raw_agent: str) -> list[str]:
+    """Parse --agent flag (single, comma-separated, or 'all')."""
+    tokens = [tok.strip().lower() for tok in raw_agent.split(",") if tok.strip()]
+    if not tokens:
+        return ["agy"]
+    if "all" in tokens:
+        return ["agy", "claude", "cursor", "codex"]
+
+    valid = set(AGENT_FILE_MAP.keys())
+    unknown = [tok for tok in tokens if tok not in valid]
+    if unknown:
+        raise ValueError(
+            f"Unknown agent(s): {', '.join(unknown)}. Choose from: agy, claude, cursor, codex, all"
+        )
+    # Deduplicate preserving order
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for tok in tokens:
+        if tok not in seen:
+            seen.add(tok)
+            ordered.append(tok)
+    return ordered
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    """Initialize agent skills/rules and .bridge/ contract files in target directory."""
+    try:
+        agents = _resolve_agents(args.agent)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    target = Path(args.target).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+
+    installed_paths: list[str] = []
+    copied_destinations: set[Path] = set()
+
+    for agent_name in agents:
+        for src_rel, dst_rel in AGENT_FILE_MAP[agent_name]:
+            src = ASSETS_ROOT / src_rel
+            dst = target / dst_rel
+            if not src.exists():
+                print(f"Error: missing bundled asset {src}", file=sys.stderr)
+                return 1
+            if dst in copied_destinations:
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.resolve() != dst.resolve():
+                shutil.copy2(src, dst)
+            copied_destinations.add(dst)
+            installed_paths.append(dst_rel)
+
+    bridge_dir = target / ".bridge"
+    bridge_dir.mkdir(parents=True, exist_ok=True)
+    templates_dir = ASSETS_ROOT / "bridge"
+
+    for name in BRIDGE_TEMPLATE_FILES:
+        src = templates_dir / name
+        dst = bridge_dir / name
+        if not src.exists():
+            print(f"Error: missing bundled template {src}", file=sys.stderr)
+            return 1
+        if args.force or not dst.exists():
+            shutil.copy2(src, dst)
+
+    gitignore_updated = _ensure_gitignore_entry(target, ".bridge/ERROR_PACKET.md")
+    print(f"Initialized gemini-agy-bridge in {target}")
+    print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
+    print("- .bridge/ contract templates ready")
+    if gitignore_updated:
+        print(f"- Added .bridge/ERROR_PACKET.md to {target / '.gitignore'}")
+    if shutil.which("agy-bridge") is None:
+        print(
+            "- Tip: install globally via `pipx install .` (or `uv tool install .`) "
+            "so `agy-bridge` works from any project directory."
+        )
+    return 0
+
+
+def _collect_repo_tree(target: Path, max_entries: int = MAX_TREE_ENTRIES) -> str:
+    """Collect a compact relative file list, respecting gitignore when available."""
+    rel_paths: list[str] = []
+    if _is_git_repo(target):
+        ok, out = _run_git(target, ["ls-files", "--cached", "--others", "--exclude-standard"])
+        if ok and out:
+            for raw in out.splitlines():
+                p = raw.strip()
+                if not p:
+                    continue
+                top_dir = p.split("/", 1)[0]
+                if top_dir in IGNORED_DIRS:
+                    continue
+                rel_paths.append(p)
+
+    if not rel_paths:
+        for root, dirs, files in os.walk(target):
+            dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
+            for fname in sorted(files):
+                full = Path(root) / fname
+                rel = full.relative_to(target).as_posix()
+                rel_paths.append(rel)
+                if len(rel_paths) >= max_entries + 1:
+                    break
+            if len(rel_paths) >= max_entries + 1:
+                break
+
+    if not rel_paths:
+        return "(empty directory)"
+
+    truncated = len(rel_paths) > max_entries
+    shown = rel_paths[:max_entries]
+    tree_text = "\n".join(shown)
+    if truncated:
+        tree_text += f"\n... ({len(rel_paths) - max_entries} more files omitted)"
+    return tree_text
+
+
+def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, str]:
+    """Collect failed command label and last 60 lines of output."""
+    cmd_label = args.cmd or "(not specified)"
+
+    if args.log:
+        log_path = Path(args.log)
+        if not log_path.is_absolute():
+            candidate = target / log_path
+            if candidate.exists():
+                log_path = candidate
+        if not log_path.exists():
+            return cmd_label, f"(log file not found: {args.log})"
+        raw = log_path.read_text(encoding="utf-8", errors="replace")
+        return cmd_label, _tail_lines(raw, MAX_LOG_LINES) or "(log file is empty)"
+
+    if args.cmd:
+        try:
+            proc = subprocess.run(
+                args.cmd,
+                shell=True,
+                cwd=target,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                check=False,
+            )
+            combined_parts = []
+            if proc.stdout:
+                combined_parts.append(proc.stdout.rstrip())
+            if proc.stderr:
+                combined_parts.append(proc.stderr.rstrip())
+            combined = "\n".join(part for part in combined_parts if part)
+            cmd_label = f"{args.cmd} (exit {proc.returncode})"
+            return cmd_label, _tail_lines(combined, MAX_LOG_LINES) or "(no stdout/stderr)"
+        except (OSError, subprocess.SubprocessError) as exc:
+            return cmd_label, f"(failed to execute command: {exc})"
+
+    if not sys.stdin.isatty():
+        raw = sys.stdin.read()
+        return cmd_label, _tail_lines(raw, MAX_LOG_LINES) or "(stdin was empty)"
+
+    return cmd_label, "(no --log, --cmd, or stdin output provided)"
+
+
+def _format_error_packet(
+    cmd_label: str,
+    log_tail: str,
+    diff_stat: str,
+    diff_body: str,
+    state_body: str,
+    max_chars: int,
+) -> str:
+    """Build ERROR_PACKET.md strictly capped at max_chars."""
+
+    def render(cur_log: str, cur_stat: str, cur_diff: str, cur_state: str) -> str:
+        return (
+            "# ERROR_PACKET\n\n"
+            f"## Failed Command\n`{cmd_label}`\n\n"
+            "## Last 60 Lines of Output\n"
+            f"```text\n{cur_log}\n```\n\n"
+            "## Git Diff Stat\n"
+            f"```text\n{cur_stat}\n```\n\n"
+            "## Truncated Git Diff\n"
+            f"```diff\n{cur_diff}\n```\n\n"
+            "## Current State (.bridge/STATE.md)\n"
+            f"```markdown\n{cur_state}\n```\n"
+        )
+
+    cur_diff = _truncate_text(diff_body, MAX_DIFF_CHARS)
+    cur_state = _truncate_text(state_body, MAX_STATE_CHARS)
+    cur_log = log_tail
+    cur_stat = _truncate_text(diff_stat, 800)
+
+    packet = render(cur_log, cur_stat, cur_diff, cur_state)
+    if len(packet) <= max_chars:
+        return packet
+
+    for field_name, shrink_fn in (
+        ("diff", _truncate_text),
+        ("log", _truncate_head),
+        ("stat", _truncate_text),
+        ("state", _truncate_text),
+    ):
+        if field_name == "diff":
+            overhead = len(packet) - len(cur_diff)
+            cur_diff = shrink_fn(cur_diff, max_chars - overhead) if overhead < max_chars else "... [omitted]"
+        elif field_name == "log":
+            overhead = len(packet) - len(cur_log)
+            cur_log = shrink_fn(cur_log, max_chars - overhead) if overhead < max_chars else "... [omitted]"
+        elif field_name == "stat":
+            overhead = len(packet) - len(cur_stat)
+            cur_stat = shrink_fn(cur_stat, max_chars - overhead) if overhead < max_chars else "... [omitted]"
+        else:
+            overhead = len(packet) - len(cur_state)
+            cur_state = shrink_fn(cur_state, max_chars - overhead) if overhead < max_chars else "... [omitted]"
+
+        packet = render(cur_log, cur_stat, cur_diff, cur_state)
+        if len(packet) <= max_chars:
+            return packet
+
+    return _truncate_text(packet, max_chars)
+
+
+def cmd_pack_error(args: argparse.Namespace) -> int:
+    """Build .bridge/ERROR_PACKET.md (secret-redacted) and copy to clipboard."""
+    if args.max_chars <= 0:
+        print("Error: --max-chars must be positive", file=sys.stderr)
+        return 1
+
+    target = Path(args.target).resolve()
+    bridge_dir = target / ".bridge"
+    bridge_dir.mkdir(parents=True, exist_ok=True)
+
+    cmd_label, log_tail = _collect_error_output(args, target)
+
+    if _is_git_repo(target):
+        ok_stat, stat_out = _run_git(target, ["diff", "--stat"])
+        diff_stat = stat_out or "(clean working tree)" if ok_stat else f"(git unavailable: {stat_out})"
+        ok_diff, diff_out = _run_git(target, ["diff"])
+        diff_body = diff_out or "(no unstaged diff)" if ok_diff else f"(git unavailable: {diff_out})"
+    else:
+        diff_stat = "(not a git repository)"
+        diff_body = "(not a git repository)"
+
+    state_path = bridge_dir / "STATE.md"
+    if state_path.exists():
+        state_body = state_path.read_text(encoding="utf-8", errors="replace").strip() or "(empty STATE.md)"
+    else:
+        state_body = "(no .bridge/STATE.md found)"
+
+    redactions = 0
+    if not args.no_redact:
+        cmd_label, n0 = redact_secrets(cmd_label)
+        log_tail, n1 = redact_secrets(log_tail)
+        diff_body, n2 = redact_secrets(diff_body)
+        state_body, n3 = redact_secrets(state_body)
+        redactions = n0 + n1 + n2 + n3
+
+    packet = _format_error_packet(
+        cmd_label=cmd_label,
+        log_tail=log_tail,
+        diff_stat=diff_stat,
+        diff_body=diff_body,
+        state_body=state_body,
+        max_chars=args.max_chars,
+    )
+
+    out_path = bridge_dir / "ERROR_PACKET.md"
+    out_path.write_text(packet, encoding="utf-8")
+
+    copied, info = copy_to_clipboard(packet, use_osc52=args.osc52)
+    print(f"Wrote {out_path} ({len(packet)} chars)")
+    if redactions:
+        print(f"Redacted {redactions} potential secret(s).")
+    if copied:
+        print(f"Copied ERROR_PACKET.md to clipboard via {info}.")
+    else:
+        print(f"Warning: clipboard copy unavailable ({info}). Paste from {out_path}.")
+    return 0
+
+
+def cmd_pack_context(args: argparse.Namespace) -> int:
+    """Build a compact, secret-redacted project context packet for web architects."""
+    if args.max_chars <= 0:
+        print("Error: --max-chars must be positive", file=sys.stderr)
+        return 1
+
+    target = Path(args.target).resolve()
+    tree_text = _collect_repo_tree(target)
+
+    state_path = target / ".bridge" / "STATE.md"
+    if state_path.exists():
+        state_text = _truncate_text(
+            state_path.read_text(encoding="utf-8", errors="replace").strip(),
+            MAX_STATE_CHARS,
+        )
+    else:
+        state_text = "(no .bridge/STATE.md found)"
+
+    selected_files: list[Path] = []
+    if args.files:
+        for raw_file in args.files:
+            candidate = Path(raw_file)
+            resolved = candidate if candidate.is_absolute() else (target / candidate)
+            if not resolved.is_file():
+                print(f"Error: context file not found: {raw_file}", file=sys.stderr)
+                return 1
+            selected_files.append(resolved)
+    else:
+        for name in DEFAULT_CONTEXT_CANDIDATES:
+            candidate = target / name
+            if candidate.is_file():
+                selected_files.append(candidate)
+
+    file_sections: list[str] = []
+    per_file_budget = max(400, (args.max_chars // 2) // max(1, len(selected_files)))
+    for path in selected_files:
+        try:
+            rel = path.resolve().relative_to(target).as_posix()
+        except ValueError:
+            rel = path.name
+        content = path.read_text(encoding="utf-8-sig", errors="replace").strip()
+        excerpt = _truncate_text(content, per_file_budget)
+        file_sections.append(f"### `{rel}`\n```text\n{excerpt}\n```")
+
+    files_block = "\n\n".join(file_sections) if file_sections else "(no files selected)"
+
+    raw_packet = (
+        "# PROJECT_CONTEXT\n\n"
+        f"## Repository Tree (`{target.name}`)\n"
+        f"```text\n{tree_text}\n```\n\n"
+        "## Current State (.bridge/STATE.md)\n"
+        f"```markdown\n{state_text}\n```\n\n"
+        f"## Key Files\n{files_block}\n"
+    )
+
+    redactions = 0
+    if not args.no_redact:
+        raw_packet, redactions = redact_secrets(raw_packet)
+
+    packet = _truncate_text(raw_packet, args.max_chars)
+
+    if args.out:
+        out_path = Path(args.out)
+        if not out_path.is_absolute():
+            out_path = target / out_path
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(packet, encoding="utf-8")
+        print(f"Wrote context packet to {out_path} ({len(packet)} chars)")
+
+    copied, info = copy_to_clipboard(packet, use_osc52=args.osc52)
+    if redactions:
+        print(f"Redacted {redactions} potential secret(s).")
+    if copied:
+        print(f"Copied PROJECT_CONTEXT ({len(packet)} chars) to clipboard via {info}.")
+    else:
+        print(f"Warning: clipboard copy unavailable ({info}).")
+        if not args.out:
+            print("\n" + packet)
+    return 0
+
+
+def cmd_pack_state(args: argparse.Namespace) -> int:
+    """Combine .bridge/STATE.md and git status -s and copy to clipboard."""
+    target = Path(args.target).resolve()
+    state_path = target / ".bridge" / "STATE.md"
+    if state_path.exists():
+        state_text = state_path.read_text(encoding="utf-8", errors="replace").strip() or "(empty STATE.md)"
+    else:
+        state_text = "(no .bridge/STATE.md found)"
+
+    if _is_git_repo(target):
+        ok_status, status_out = _run_git(target, ["status", "-s"])
+        git_status = status_out or "(clean)" if ok_status else f"(git unavailable: {status_out})"
+    else:
+        git_status = "(not a git repository)"
+
+    summary = (
+        "# BRIDGE_STATE_HANDOFF\n\n"
+        "## STATE.md\n"
+        f"{state_text}\n\n"
+        "## Git Status\n"
+        f"```text\n{git_status}\n```\n"
+    )
+
+    redactions = 0
+    if not args.no_redact:
+        summary, redactions = redact_secrets(summary)
+
+    copied, info = copy_to_clipboard(summary, use_osc52=args.osc52)
+    if redactions:
+        print(f"Redacted {redactions} potential secret(s).")
+    if copied:
+        print(f"Copied compact state handoff ({len(summary)} chars) to clipboard via {info}.")
+    else:
+        print(f"Warning: clipboard copy unavailable ({info}). Summary follows:\n")
+        print(summary)
+    return 0
+
+
+def _extract_markdown_block(text: str, expected_markers: tuple[str, ...]) -> str:
+    """Extract an outer fenced markdown block if present, handling nested ``` fences."""
+    lines = text.splitlines()
+
+    # 1. Check for 4+ backtick outer fences (````markdown ... ````)
+    open_4_re = re.compile(r"^\s*(`{4,})(?:markdown|md)?\s*$", re.IGNORECASE)
+    for idx, line in enumerate(lines):
+        m = open_4_re.match(line)
+        if not m:
+            continue
+        fence = m.group(1)
+        for end_idx in range(idx + 1, len(lines)):
+            if lines[end_idx].strip() == fence:
+                candidate = "\n".join(lines[idx + 1 : end_idx]).strip()
+                if any(marker in candidate.lower() for marker in expected_markers):
+                    return candidate
+
+    # 2. Check for 3-backtick outer fence with nesting tracking
+    open_3_re = re.compile(r"^\s*```(?:markdown|md)\s*$", re.IGNORECASE)
+    for idx, line in enumerate(lines):
+        if not open_3_re.match(line):
+            continue
+        inner_depth = 0
+        for end_idx in range(idx + 1, len(lines)):
+            stripped = lines[end_idx].strip()
+            if stripped.startswith("```"):
+                lang = stripped[3:].strip()
+                if lang:
+                    inner_depth += 1
+                elif inner_depth > 0:
+                    inner_depth -= 1
+                else:
+                    candidate = "\n".join(lines[idx + 1 : end_idx]).strip()
+                    if any(marker in candidate.lower() for marker in expected_markers):
+                        return candidate
+                    break
+
+    return text
+
+
+def _pull_to_bridge(
+    args: argparse.Namespace,
+    filename: str,
+    expected_markers: tuple[str, ...],
+    label: str,
+) -> int:
+    """Pull content from --file or clipboard into .bridge/<filename>."""
+    target = Path(args.target).resolve()
+
+    if args.file:
+        src_path = Path(args.file)
+        if not src_path.exists():
+            print(f"Error: input file not found: {src_path}", file=sys.stderr)
+            return 1
+        content = src_path.read_text(encoding="utf-8", errors="replace")
+        source_desc = str(src_path)
+    else:
+        ok, content_or_err = read_from_clipboard()
+        if not ok:
+            print(
+                f"Error: could not read from clipboard ({content_or_err}). "
+                "Use --file PATH as a fallback.",
+                file=sys.stderr,
+            )
+            return 1
+        content = content_or_err
+        source_desc = "clipboard"
+
+    if not content.strip():
+        print(f"Error: {source_desc} content is empty; refusing to overwrite .bridge/{filename}.", file=sys.stderr)
+        return 1
+
+    if not args.raw:
+        content = _extract_markdown_block(content, expected_markers)
+
+    lowered = content.lower()
+    if not args.force and not any(marker in lowered for marker in expected_markers):
+        print(
+            f"Error: {source_desc} does not look like a valid {label} "
+            f"(missing expected headings like '{expected_markers[1]}'). Pass --force to write anyway.",
+            file=sys.stderr,
+        )
+        return 1
+
+    bridge_dir = target / ".bridge"
+    bridge_dir.mkdir(parents=True, exist_ok=True)
+    dst_path = bridge_dir / filename
+    normalized = content.rstrip("\r\n") + "\n"
+    dst_path.write_text(normalized, encoding="utf-8")
+    print(f"Wrote {dst_path} from {source_desc} ({len(normalized)} chars).")
+    return 0
+
+
+def cmd_pull_brief(args: argparse.Namespace) -> int:
+    """Pull execution brief into .bridge/EXECUTION_BRIEF.md."""
+    return _pull_to_bridge(args, "EXECUTION_BRIEF.md", BRIEF_MARKERS, "EXECUTION_BRIEF")
+
+
+def cmd_pull_fix(args: argparse.Namespace) -> int:
+    """Pull fix blueprint into .bridge/FIX_BLUEPRINT.md."""
+    return _pull_to_bridge(args, "FIX_BLUEPRINT.md", FIX_MARKERS, "FIX_BLUEPRINT")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct the CLI argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="agy-bridge",
+        description="Zero-dependency CLI bridging web AI architects and IDE coding agents (.bridge/).",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    p_init = subparsers.add_parser("init", help="Install agent skills/rules and .bridge/ templates.")
+    p_init.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_init.add_argument(
+        "--agent",
+        default="agy",
+        help="Agent profile(s): agy, claude, cursor, codex, all, or comma-separated (default: agy).",
+    )
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing .bridge/ files.")
+    p_init.set_defaults(func=cmd_init)
+
+    p_ctx = subparsers.add_parser("pack-context", help="Copy compact, redacted repo context to clipboard.")
+    p_ctx.add_argument("--files", nargs="+", help="Specific files to include in the context packet.")
+    p_ctx.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_CONTEXT_CHARS,
+        help=f"Strict maximum character count (default: {DEFAULT_MAX_CONTEXT_CHARS}).",
+    )
+    p_ctx.add_argument("--out", help="Optional path to also write the context packet.")
+    p_ctx.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")
+    p_ctx.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
+    p_ctx.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_ctx.set_defaults(func=cmd_pack_context)
+
+    p_err = subparsers.add_parser("pack-error", help="Create .bridge/ERROR_PACKET.md and copy to clipboard.")
+    p_err.add_argument("--log", help="Path to log file containing failed output.")
+    p_err.add_argument("--cmd", help="Command to run and capture stdout/stderr from.")
+    p_err.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_ERROR_CHARS,
+        help=f"Strict maximum character count (default: {DEFAULT_MAX_ERROR_CHARS}).",
+    )
+    p_err.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")
+    p_err.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
+    p_err.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_err.set_defaults(func=cmd_pack_error)
+
+    p_state = subparsers.add_parser("pack-state", help="Copy .bridge/STATE.md + git status -s to clipboard.")
+    p_state.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")
+    p_state.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
+    p_state.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_state.set_defaults(func=cmd_pack_state)
+
+    p_brief = subparsers.add_parser("pull-brief", help="Write clipboard or --file to .bridge/EXECUTION_BRIEF.md.")
+    p_brief.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")
+    p_brief.add_argument("--raw", action="store_true", help="Skip outer markdown fence unwrapping.")
+    p_brief.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
+    p_brief.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_brief.set_defaults(func=cmd_pull_brief)
+
+    p_fix = subparsers.add_parser("pull-fix", help="Write clipboard or --file to .bridge/FIX_BLUEPRINT.md.")
+    p_fix.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")
+    p_fix.add_argument("--raw", action="store_true", help="Skip outer markdown fence unwrapping.")
+    p_fix.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
+    p_fix.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_fix.set_defaults(func=cmd_pull_fix)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

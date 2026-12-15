@@ -1,0 +1,343 @@
+import ast
+import base64
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from gemini_agy_bridge import cli, clipboard, redactor  # noqa: E402
+
+
+class BridgeCLITests(unittest.TestCase):
+    def test_zero_external_dependencies(self) -> None:
+        py_files = list((REPO_ROOT / "gemini_agy_bridge").rglob("*.py")) + [
+            REPO_ROOT / "scripts" / "bridge.py"
+        ]
+        allowed = sys.stdlib_module_names | {"gemini_agy_bridge"}
+        for path in py_files:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            imported: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        imported.add(alias.name.split(".")[0])
+                elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                    imported.add(node.module.split(".")[0])
+
+            non_stdlib = imported - allowed
+            self.assertEqual(
+                non_stdlib,
+                set(),
+                f"Unexpected non-stdlib imports in {path.name}: {non_stdlib}",
+            )
+
+    def test_gemini_architect_skill_frontmatter(self) -> None:
+        skill_path = REPO_ROOT / "gemini-skill" / "agy-architect" / "SKILL.md"
+        self.assertTrue(skill_path.is_file())
+        content = skill_path.read_text(encoding="utf-8")
+        self.assertTrue(content.startswith("---\n"))
+        self.assertIn("name: agy-architect", content)
+        self.assertIn("description:", content)
+        self.assertIn("EXECUTION_BRIEF.md", content)
+        self.assertIn("FIX_BLUEPRINT.md", content)
+
+    def test_cache_guard_rule_under_25_lines(self) -> None:
+        for rule_path in (
+            REPO_ROOT / ".agents" / "rules" / "bridge-cache-guard.md",
+            REPO_ROOT / "gemini_agy_bridge" / "assets" / "agents" / "agy" / "bridge-cache-guard.md",
+        ):
+            lines = rule_path.read_text(encoding="utf-8").splitlines()
+            self.assertLess(len(lines), 25, f"Rule too long: {rule_path}")
+            content = "\n".join(lines)
+            self.assertIn("GEMINI.md", content)
+            self.assertIn("@filename", content)
+            self.assertIn("/btw", content)
+
+    def test_init_multi_agent_all_and_gitignore_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            rc = cli.main(["init", "--target", str(target), "--agent", "all"])
+            self.assertEqual(rc, 0)
+
+            expected_files = (
+                ".agents/skills/agy-bridge/SKILL.md",
+                ".agents/rules/bridge-cache-guard.md",
+                ".agents/workflows/bridge-context.md",
+                ".agents/workflows/bridge-exec.md",
+                ".agents/workflows/bridge-fix.md",
+                ".claude/commands/bridge-context.md",
+                ".claude/commands/bridge-exec.md",
+                ".claude/commands/bridge-fix.md",
+                ".claude/rules/bridge-cache-guard.md",
+                ".cursor/rules/agy-bridge.mdc",
+                ".bridge/EXECUTION_BRIEF.md",
+                ".bridge/STATE.md",
+                ".bridge/ERROR_PACKET.md",
+                ".bridge/FIX_BLUEPRINT.md",
+            )
+            for rel in expected_files:
+                self.assertTrue((target / rel).is_file(), f"Missing {rel}")
+
+            gitignore = target / ".gitignore"
+            self.assertTrue(gitignore.is_file())
+            self.assertEqual(
+                [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()].count(
+                    ".bridge/ERROR_PACKET.md"
+                ),
+                1,
+            )
+
+            # Second init does not duplicate .gitignore entry
+            rc2 = cli.main(["init", "--target", str(target), "--agent", "agy"])
+            self.assertEqual(rc2, 0)
+            self.assertEqual(
+                [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()].count(
+                    ".bridge/ERROR_PACKET.md"
+                ),
+                1,
+            )
+
+            # Invalid agent rejected cleanly
+            rc_bad = cli.main(["init", "--target", str(target), "--agent", "unknown_ide"])
+            self.assertEqual(rc_bad, 1)
+
+    def test_secret_redactor(self) -> None:
+        fake_google = "AIza" + "1234567890abcdefGHIJKLMNOpqrstuvwxyz"[:35]
+        fake_gh = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1L2"
+        fake_sk = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+        sample = (
+            f"GOOGLE_KEY={fake_google}\n"
+            f"token: {fake_gh}\n"
+            f"Authorization: Bearer supersecrettokenvalue123456\n"
+            f"url=postgres://admin:s3cr3tp4ss@db.example.com/prod\n"
+            f"openai={fake_sk}\n"
+            "SAFE_PLACEHOLDER=<your_token>\n"
+        )
+        redacted, count = redactor.redact_secrets(sample)
+        self.assertGreaterEqual(count, 5)
+        self.assertNotIn(fake_google, redacted)
+        self.assertNotIn(fake_gh, redacted)
+        self.assertNotIn("supersecrettokenvalue123456", redacted)
+        self.assertNotIn("s3cr3tp4ss", redacted)
+        self.assertNotIn(fake_sk, redacted)
+        self.assertIn("<your_token>", redacted)
+
+    def test_pack_context_redacts_and_caps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / "src").mkdir()
+            (target / "node_modules").mkdir()
+            (target / "node_modules" / "junk.js").write_text("ignore me", encoding="utf-8")
+            fake_gh = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8"
+            (target / "src" / "app.py").write_text(
+                f"GITHUB_TOKEN={fake_gh}\ndef hello():\n    return 'world'\n",
+                encoding="utf-8",
+            )
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(
+                    [
+                        "pack-context",
+                        "--target",
+                        str(target),
+                        "--files",
+                        "src/app.py",
+                        "--max-chars",
+                        "4000",
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(captured), 1)
+            packet = captured[0]
+            self.assertLessEqual(len(packet), 4000)
+            self.assertIn("src/app.py", packet)
+            self.assertIn("def hello():", packet)
+            self.assertNotIn("node_modules/junk.js", packet)
+            self.assertNotIn(fake_gh, packet)
+            self.assertIn("[REDACTED", packet)
+
+    def test_pack_error_from_log_tails_60_lines_redacts_and_caps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / ".bridge" / "STATE.md").write_text(
+                "# STATE\n\n## Completed\n- Built parser\n", encoding="utf-8"
+            )
+
+            log_file = target / "run.log"
+            fake_sk = "sk-" + "XyZ1234567890AbCdEfGhIjKlMnOp"
+            log_lines = [f"line {i}: some output padding {'x' * 50}" for i in range(1, 100)]
+            log_lines.append(f"line 100: failed auth with {fake_sk}")
+            log_file.write_text("\n".join(log_lines), encoding="utf-8")
+
+            captured_clipboard: list[str] = []
+
+            def fake_copy(text: str, **_kwargs) -> tuple[bool, str]:
+                captured_clipboard.append(text)
+                return True, "mock-clipboard"
+
+            with mock.patch.object(cli, "copy_to_clipboard", side_effect=fake_copy):
+                rc = cli.main(
+                    [
+                        "pack-error",
+                        "--target",
+                        str(target),
+                        "--log",
+                        str(log_file),
+                        "--cmd",
+                        "pytest -q",
+                        "--max-chars",
+                        "1200",
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            packet_path = target / ".bridge" / "ERROR_PACKET.md"
+            packet = packet_path.read_text(encoding="utf-8")
+            self.assertLessEqual(len(packet), 1200)
+            self.assertIn("pytest -q", packet)
+            self.assertIn("line 100:", packet)
+            self.assertNotIn("line 1:", packet)
+            self.assertNotIn(fake_sk, packet)
+            self.assertIn("[REDACTED:API_KEY]", packet)
+            self.assertEqual(captured_clipboard, [packet])
+
+    def test_pack_error_runs_cmd_and_survives_clipboard_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+
+            failing_cmd = (
+                f'"{sys.executable}" -c "import sys; print(\'boom_out\'); '
+                "sys.stderr.write('boom_err\\n'); sys.exit(2)\""
+            )
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(False, "headless")):
+                rc = cli.main(
+                    [
+                        "pack-error",
+                        "--target",
+                        str(target),
+                        "--cmd",
+                        failing_cmd,
+                        "--max-chars",
+                        "6000",
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertLessEqual(len(packet), 6000)
+            self.assertIn("boom_out", packet)
+            self.assertIn("boom_err", packet)
+            self.assertIn("exit 2", packet)
+
+    def test_pack_state_includes_state_and_git_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / ".bridge" / "STATE.md").write_text("# STATE\n- Step 1 done\n", encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ), mock.patch.object(cli, "_is_git_repo", return_value=True), mock.patch.object(
+                cli, "_run_git", return_value=(True, " M app.py")
+            ):
+                rc = cli.main(["pack-state", "--target", str(target)])
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(captured), 1)
+            self.assertIn("Step 1 done", captured[0])
+            self.assertIn("M app.py", captured[0])
+
+    def test_pull_unwraps_nested_markdown_and_validates_headings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+
+            gemini_chatter_brief = (
+                "Here is your brief:\n\n"
+                "```markdown\n"
+                "# EXECUTION_BRIEF\n\n"
+                "## Goal\nShip it.\n\n"
+                "## Verification Command\n"
+                "```bash\n"
+                "pytest -q\n"
+                "```\n"
+                "```\n\n"
+                "Good luck!"
+            )
+            brief_src = target / "incoming_brief.md"
+            brief_src.write_text(gemini_chatter_brief, encoding="utf-8")
+
+            rc_brief = cli.main(["pull-brief", "--target", str(target), "--file", str(brief_src)])
+            self.assertEqual(rc_brief, 0)
+            written_brief = (target / ".bridge" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8")
+            self.assertTrue(written_brief.startswith("# EXECUTION_BRIEF"))
+            self.assertIn("```bash\npytest -q\n```", written_brief)
+            self.assertNotIn("Here is your brief:", written_brief)
+            self.assertNotIn("Good luck!", written_brief)
+
+            chatter_fix = (
+                "Sure, fix below:\n\n"
+                "````markdown\n"
+                "# FIX_BLUEPRINT\n\n"
+                "## Root Cause\nOff-by-one.\n\n"
+                "## Verification Command\n"
+                "```bash\npython -m unittest\n```\n"
+                "````\n"
+            )
+            with mock.patch.object(cli, "read_from_clipboard", return_value=(True, chatter_fix)):
+                rc_fix = cli.main(["pull-fix", "--target", str(target)])
+            self.assertEqual(rc_fix, 0)
+            written_fix = (target / ".bridge" / "FIX_BLUEPRINT.md").read_text(encoding="utf-8")
+            self.assertTrue(written_fix.startswith("# FIX_BLUEPRINT"))
+            self.assertIn("Off-by-one.", written_fix)
+            self.assertIn("```bash\npython -m unittest\n```", written_fix)
+
+            # Garbage clipboard rejected unless --force
+            with mock.patch.object(
+                cli, "read_from_clipboard", return_value=(True, "https://example.com/random-url")
+            ):
+                rc_bad = cli.main(["pull-brief", "--target", str(target)])
+                self.assertEqual(rc_bad, 1)
+
+                rc_forced = cli.main(["pull-brief", "--target", str(target), "--force"])
+                self.assertEqual(rc_forced, 0)
+
+    def test_pull_rejects_empty_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+
+            empty_file = target / "empty.md"
+            empty_file.write_text("   \n\t\n", encoding="utf-8")
+            rc = cli.main(["pull-brief", "--target", str(target), "--file", str(empty_file)])
+            self.assertEqual(rc, 1)
+
+            with mock.patch.object(cli, "read_from_clipboard", return_value=(True, "   ")):
+                rc2 = cli.main(["pull-fix", "--target", str(target)])
+            self.assertEqual(rc2, 1)
+
+    def test_osc52_encoding(self) -> None:
+        text = "hello bridge"
+        b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        self.assertEqual(clipboard.encode_osc52(text, in_tmux=False), f"\x1b]52;c;{b64}\x07")
+        self.assertEqual(
+            clipboard.encode_osc52(text, in_tmux=True),
+            f"\x1bPtmux;\x1b\x1b]52;c;{b64}\x07\x1b\\",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

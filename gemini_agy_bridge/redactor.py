@@ -1,0 +1,94 @@
+"""Zero-dependency regex secret redaction for clipboard/error packets."""
+
+from __future__ import annotations
+
+import re
+
+_PLACEHOLDER_VALUES = {
+    "...",
+    "xxx",
+    "changeme",
+    "your_api_key",
+    "your-api-key",
+    "redacted",
+    "[redacted]",
+    "none",
+    "null",
+    "true",
+    "false",
+}
+
+_DIRECT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+        "[REDACTED:PRIVATE_KEY]",
+    ),
+    (re.compile(r"\bAIza[0-9A-Za-z\-_]{35}\b"), "[REDACTED:GOOGLE_API_KEY]"),
+    (
+        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+        "[REDACTED:GITHUB_TOKEN]",
+    ),
+    (
+        re.compile(r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9\-_]{20,}\b"),
+        "[REDACTED:API_KEY]",
+    ),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:AWS_KEY]"),
+)
+
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)(\bAuthorization\s*[:=]\s*(?:Bearer|Basic)\s+)([^\s\"'`]+)"
+)
+_BEARER_RE = re.compile(r"\b(Bearer\s+)[A-Za-z0-9\-._~+/]{16,}=*")
+_URI_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:\s/@]+:)([^@\s/]+)(@)")
+_ENV_ASSIGN_RE = re.compile(
+    r"(?im)^([ \t]*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CLIENT_SECRET|AUTH_KEY)[A-Z0-9_]*\s*[:=]\s*)(['\"]?)([^\s'\"#]+)\2"
+)
+
+
+def redact_secrets(text: str) -> tuple[str, int]:
+    """Redact common API keys, tokens, private keys, and secret assignments.
+
+    Returns (redacted_text, number_of_redactions).
+    """
+    if not text:
+        return text, 0
+
+    count = 0
+    out = text
+
+    for pattern, replacement in _DIRECT_PATTERNS:
+        out, n = pattern.subn(replacement, out)
+        count += n
+
+    out, n = _AUTH_HEADER_RE.subn(r"\1[REDACTED]", out)
+    count += n
+
+    out, n = _BEARER_RE.subn(r"\1[REDACTED]", out)
+    count += n
+
+    def _replace_uri(match: re.Match[str]) -> str:
+        nonlocal count
+        password = match.group(2)
+        if password.lower() in _PLACEHOLDER_VALUES or password.startswith("<"):
+            return match.group(0)
+        count += 1
+        return f"{match.group(1)}[REDACTED]{match.group(3)}"
+
+    out = _URI_CRED_RE.sub(_replace_uri, out)
+
+    def _replace_env(match: re.Match[str]) -> str:
+        nonlocal count
+        val = match.group(3)
+        if (
+            val.lower() in _PLACEHOLDER_VALUES
+            or val.startswith("<")
+            or val.startswith("${")
+            or val.startswith("$")
+            or "[REDACTED" in val
+        ):
+            return match.group(0)
+        count += 1
+        return f"{match.group(1)}{match.group(2)}[REDACTED]{match.group(2)}"
+
+    out = _ENV_ASSIGN_RE.sub(_replace_env, out)
+    return out, count

@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gemini-agy-bridge"
+version = "0.2.0"
+description = "Zero-dependency CLI and symmetric SKILL.md bridge connecting Gemini Skills with IDE coding agents (Antigravity, Claude Code, Cursor, Codex)."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["antigravity", "gemini-skills", "claude-code", "cursor", "codex", "ai-agents", "kv-cache", "cli"]
+
+[project.urls]
+Homepage = "https://github.com/adamfadhlurahman/gemini-agy-bridge"
+Repository = "https://github.com/adamfadhlurahman/gemini-agy-bridge"
+Issues = "https://github.com/adamfadhlurahman/gemini-agy-bridge/issues"
+
+[project.scripts]
+agy-bridge = "gemini_agy_bridge.cli:main"
+gemini-agy-bridge = "gemini_agy_bridge.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["gemini_agy_bridge*"]
+
+[tool.setuptools.package-data]
+gemini_agy_bridge = [
+    "assets/bridge/*.md",
+    "assets/agents/agy/*.md",
+    "assets/agents/claude/*.md",
+    "assets/agents/cursor/*.mdc",
+    "assets/agents/codex/*.md",
+]
