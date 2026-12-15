@@ -2,7 +2,7 @@
 
 ## Failed Command & Output
 ```text
-(Populated automatically by `agy-bridge pack-error`)
+(Populated automatically by `agy-looper pack-error`)
 ```
 
 ## Git Diff Stat

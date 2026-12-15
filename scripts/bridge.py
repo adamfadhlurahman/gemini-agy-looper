@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone runner for gemini-agy-bridge without requiring pip install."""
+"""Standalone runner for gemini-agy-looper without requiring pip install."""
 
 from __future__ import annotations
 

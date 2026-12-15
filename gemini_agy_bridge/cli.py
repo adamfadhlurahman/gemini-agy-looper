@@ -231,15 +231,15 @@ def cmd_init(args: argparse.Namespace) -> int:
             shutil.copy2(src, dst)
 
     gitignore_updated = _ensure_gitignore_entry(target, ".bridge/ERROR_PACKET.md")
-    print(f"Initialized gemini-agy-bridge in {target}")
+    print(f"Initialized gemini-agy-looper in {target}")
     print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
     print("- .bridge/ contract templates ready")
     if gitignore_updated:
         print(f"- Added .bridge/ERROR_PACKET.md to {target / '.gitignore'}")
-    if shutil.which("agy-bridge") is None:
+    if shutil.which("agy-looper") is None:
         print(
             "- Tip: install globally via `pipx install .` (or `uv tool install .`) "
-            "so `agy-bridge` works from any project directory."
+            "so `agy-looper` works from any project directory."
         )
     return 0
 
@@ -669,8 +669,8 @@ def cmd_pull_fix(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser."""
     parser = argparse.ArgumentParser(
-        prog="agy-bridge",
-        description="Zero-dependency CLI bridging web AI architects and IDE coding agents (.bridge/).",
+        prog="agy-looper",
+        description="Zero-dependency CLI bridging Gemini Skills and IDE coding agents (.bridge/).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

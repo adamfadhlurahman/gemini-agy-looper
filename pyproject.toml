@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gemini-agy-bridge"
+name = "gemini-agy-looper"
 version = "0.2.0"
 description = "Zero-dependency CLI and symmetric SKILL.md bridge connecting Gemini Skills with IDE coding agents (Antigravity, Claude Code, Cursor, Codex)."
 readme = "README.md"
@@ -13,13 +13,13 @@ dependencies = []
 keywords = ["antigravity", "gemini-skills", "claude-code", "cursor", "codex", "ai-agents", "kv-cache", "cli"]
 
 [project.urls]
-Homepage = "https://github.com/adamfadhlurahman/gemini-agy-bridge"
-Repository = "https://github.com/adamfadhlurahman/gemini-agy-bridge"
-Issues = "https://github.com/adamfadhlurahman/gemini-agy-bridge/issues"
+Homepage = "https://github.com/adamfadhlurahman/gemini-agy-looper"
+Repository = "https://github.com/adamfadhlurahman/gemini-agy-looper"
+Issues = "https://github.com/adamfadhlurahman/gemini-agy-looper/issues"
 
 [project.scripts]
-agy-bridge = "gemini_agy_bridge.cli:main"
-gemini-agy-bridge = "gemini_agy_bridge.cli:main"
+agy-looper = "gemini_agy_bridge.cli:main"
+gemini-agy-looper = "gemini_agy_bridge.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["gemini_agy_bridge*"]
