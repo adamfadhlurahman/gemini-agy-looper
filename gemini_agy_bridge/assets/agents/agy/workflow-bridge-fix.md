@@ -1,9 +1,5 @@
 ---
-description: Pull (if on clipboard) and apply .bridge/FIX_BLUEPRINT.md root-cause patch.
+description: Pull and apply .bridge/FIX_BLUEPRINT.md root-cause patch.
 ---
 
-1. If the user mentions clipboard or has not pasted a fix in chat, run `agy-looper pull-fix` first (if they pasted a fix directly in chat, write it to `.bridge/FIX_BLUEPRINT.md`).
-2. Read `@.bridge/FIX_BLUEPRINT.md` and only the target files explicitly listed in it.
-3. Apply the patch instructions strictly and run `## Verification Command`.
-4. **2-Strike Circuit Breaker**: If it still fails twice consecutively, stop editing, run `agy-looper pack-error --cmd "<failing_cmd>"`, notify the user, and end the turn.
-5. On success, update `.bridge/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
+Follow the `agy-bridge` skill's **Apply fix** SOP: pull via `agy-looper pull-fix` (fallback `python .bridge/run.py pull-fix`), patch only the listed target files, verify, update `.bridge/STATE.md` (<= 40 lines), and stop on 2 consecutive failures via `pack-error`.

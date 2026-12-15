@@ -1,11 +1,11 @@
 ---
-description: Execute .bridge/EXECUTION_BRIEF.md or .bridge/FIX_BLUEPRINT.md with natural-language triggers, Fast-Lane triage, and 2-Strike Circuit Breaker.
+description: Execute .bridge/EXECUTION_BRIEF.md or .bridge/FIX_BLUEPRINT.md with natural-language triggers, Fast-Lane triage, .bridge/run.py fallback, and 2-Strike Circuit Breaker.
 alwaysApply: false
 ---
 
 # `.bridge/` Bridge Contract
 
 - **Fast Lane**: Execute simple, clear 1-file edits directly without requiring a Gemini brief.
-- **Zero-Terminal Triggers**: When the user asks to pack context, pull/execute a brief from clipboard, or apply a fix from clipboard, run `agy-looper pack-context`, `agy-looper pull-brief`, or `agy-looper pull-fix` yourself.
+- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --files <2-3 entry files>`, `pull-brief`, or `pull-fix` when requested in natural language.
 - **Scoped Reads**: Read `.bridge/EXECUTION_BRIEF.md` (or `.bridge/FIX_BLUEPRINT.md`) and `.bridge/STATE.md` plus named target files only. Keep `AGENTS.md` / `.cursorrules` static; track progress in `.bridge/STATE.md` (<= 40 lines).
-- **2-Strike Circuit Breaker**: If any build, lint, or test command fails 2 consecutive times on the same issue, stop editing immediately, run `agy-looper pack-error --cmd "<failing_cmd>"`, and tell the user the error is on their clipboard.
+- **2-Strike Circuit Breaker**: After 2 consecutive failures on the same issue, stop editing immediately, save output to `.bridge/last_run.log`, run `agy-looper pack-error --log .bridge/last_run.log --cmd "<failing_cmd>"` (or `python .bridge/run.py ...`), and tell the user the error packet is on their clipboard for Gemini Web.

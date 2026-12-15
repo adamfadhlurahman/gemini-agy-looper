@@ -1,6 +1,5 @@
 ---
-description: Pack secret-redacted project context to the user's clipboard for Gemini Task.
+description: Pack secret-redacted project context to clipboard for Gemini Web (/agy-architect).
 ---
 
-1. Run `agy-looper pack-context` (or `python -m gemini_agy_bridge pack-context`; add `--files ...` if specific files are relevant).
-2. Confirm to the user that the redacted project context is now on their clipboard, and tell them to paste (`Ctrl+V`) into Gemini Task along with what they want to build.
+Follow the `agy-bridge` skill's **Prepare context** step: run `agy-looper pack-context` (or `python .bridge/run.py pack-context`) passing `--files` with 2–3 main entry-point files, then tell the user to paste (`Ctrl+V`) into Gemini Web with `/agy-architect`.

@@ -12,3 +12,5 @@ Thumbs.db
 
 # Ephemeral bridge error packets
 .bridge/ERROR_PACKET.md
+.bridge/last_run.log
+.bridge/run.py

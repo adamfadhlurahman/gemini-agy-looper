@@ -1,5 +1,6 @@
 import ast
 import base64
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -58,7 +59,7 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("@filename", content)
             self.assertIn("/btw", content)
 
-    def test_init_multi_agent_all_and_gitignore_idempotent(self) -> None:
+    def test_init_multi_agent_all_creates_runner_and_gitignore_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             rc = cli.main(["init", "--target", str(target), "--agent", "all"])
@@ -79,30 +80,35 @@ class BridgeCLITests(unittest.TestCase):
                 ".bridge/STATE.md",
                 ".bridge/ERROR_PACKET.md",
                 ".bridge/FIX_BLUEPRINT.md",
+                ".bridge/run.py",
             )
             for rel in expected_files:
                 self.assertTrue((target / rel).is_file(), f"Missing {rel}")
 
+            # Verify local launcher works standalone from target directory
+            runner_proc = subprocess.run(
+                [sys.executable, str(target / ".bridge" / "run.py"), "--help"],
+                cwd=target,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(runner_proc.returncode, 0)
+            self.assertIn("agy-looper", runner_proc.stdout)
+
             gitignore = target / ".gitignore"
             self.assertTrue(gitignore.is_file())
-            self.assertEqual(
-                [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()].count(
-                    ".bridge/ERROR_PACKET.md"
-                ),
-                1,
-            )
+            gitignore_lines = [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()]
+            for entry in cli.BRIDGE_GITIGNORE_ENTRIES:
+                self.assertEqual(gitignore_lines.count(entry), 1, f"Expected 1 entry for {entry}")
 
-            # Second init does not duplicate .gitignore entry
+            # Second init does not duplicate .gitignore entries
             rc2 = cli.main(["init", "--target", str(target), "--agent", "agy"])
             self.assertEqual(rc2, 0)
-            self.assertEqual(
-                [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()].count(
-                    ".bridge/ERROR_PACKET.md"
-                ),
-                1,
-            )
+            gitignore_lines_2 = [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()]
+            for entry in cli.BRIDGE_GITIGNORE_ENTRIES:
+                self.assertEqual(gitignore_lines_2.count(entry), 1)
 
-            # Invalid agent rejected cleanly
             rc_bad = cli.main(["init", "--target", str(target), "--agent", "unknown_ide"])
             self.assertEqual(rc_bad, 1)
 
@@ -127,7 +133,7 @@ class BridgeCLITests(unittest.TestCase):
         self.assertNotIn(fake_sk, redacted)
         self.assertIn("<your_token>", redacted)
 
-    def test_pack_context_redacts_and_caps(self) -> None:
+    def test_pack_context_auto_discovers_entry_points_and_redacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             cli.main(["init", "--target", str(target)])
@@ -135,7 +141,7 @@ class BridgeCLITests(unittest.TestCase):
             (target / "node_modules").mkdir()
             (target / "node_modules" / "junk.js").write_text("ignore me", encoding="utf-8")
             fake_gh = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8"
-            (target / "src" / "app.py").write_text(
+            (target / "app.py").write_text(
                 f"GITHUB_TOKEN={fake_gh}\ndef hello():\n    return 'world'\n",
                 encoding="utf-8",
             )
@@ -144,27 +150,78 @@ class BridgeCLITests(unittest.TestCase):
             with mock.patch.object(
                 cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
             ):
-                rc = cli.main(
-                    [
-                        "pack-context",
-                        "--target",
-                        str(target),
-                        "--files",
-                        "src/app.py",
-                        "--max-chars",
-                        "4000",
-                    ]
-                )
+                # Call without --files to verify entry point auto-discovery
+                rc = cli.main(["pack-context", "--target", str(target), "--max-chars", "4000"])
 
             self.assertEqual(rc, 0)
             self.assertEqual(len(captured), 1)
             packet = captured[0]
             self.assertLessEqual(len(packet), 4000)
-            self.assertIn("src/app.py", packet)
+            self.assertIn("app.py", packet)
             self.assertIn("def hello():", packet)
             self.assertNotIn("node_modules/junk.js", packet)
             self.assertNotIn(fake_gh, packet)
             self.assertIn("[REDACTED", packet)
+
+    def test_pack_error_captures_staged_and_untracked_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=target, check=True)
+
+            (target / "base.py").write_text("x = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "base.py"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=target, check=True)
+
+            # Staged change to base.py + brand new untracked file referenced in log
+            (target / "base.py").write_text("x = 2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "base.py"], cwd=target, check=True)
+            (target / "broken_new.py").write_text("def crash():\n    raise ValueError('bad')\n", encoding="utf-8")
+
+            log_file = target / "err.log"
+            log_file.write_text("File \"broken_new.py\", line 2, in crash\nValueError: bad\n", encoding="utf-8")
+
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                rc = cli.main(
+                    [
+                        "pack-error",
+                        "--target",
+                        str(target),
+                        "--log",
+                        str(log_file),
+                        "--cmd",
+                        "pytest -q",
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("x = 2", packet)  # staged diff included via git diff HEAD
+            self.assertIn("broken_new.py", packet)
+            self.assertIn("raise ValueError('bad')", packet)
+
+    def test_pack_error_cmd_timeout_handled_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            slow_cmd = f'"{sys.executable}" -c "import time; print(\'started\', flush=True); time.sleep(5)"'
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(False, "headless")):
+                rc = cli.main(
+                    [
+                        "pack-error",
+                        "--target",
+                        str(target),
+                        "--cmd",
+                        slow_cmd,
+                        "--timeout",
+                        "1",
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("timed out after 1s", packet)
 
     def test_pack_error_from_log_tails_60_lines_redacts_and_caps(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -260,7 +317,7 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("Step 1 done", captured[0])
             self.assertIn("M app.py", captured[0])
 
-    def test_pull_unwraps_nested_markdown_and_validates_headings(self) -> None:
+    def test_pull_unwraps_tagged_plain_and_nested_fences(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             cli.main(["init", "--target", str(target)])
@@ -288,16 +345,17 @@ class BridgeCLITests(unittest.TestCase):
             self.assertNotIn("Here is your brief:", written_brief)
             self.assertNotIn("Good luck!", written_brief)
 
-            chatter_fix = (
-                "Sure, fix below:\n\n"
-                "````markdown\n"
+            # Plain untagged ``` outer fence
+            plain_fence_fix = (
+                "Try this fix:\n\n"
+                "```\n"
                 "# FIX_BLUEPRINT\n\n"
                 "## Root Cause\nOff-by-one.\n\n"
                 "## Verification Command\n"
                 "```bash\npython -m unittest\n```\n"
-                "````\n"
+                "```\n"
             )
-            with mock.patch.object(cli, "read_from_clipboard", return_value=(True, chatter_fix)):
+            with mock.patch.object(cli, "read_from_clipboard", return_value=(True, plain_fence_fix)):
                 rc_fix = cli.main(["pull-fix", "--target", str(target)])
             self.assertEqual(rc_fix, 0)
             written_fix = (target / ".bridge" / "FIX_BLUEPRINT.md").read_text(encoding="utf-8")

@@ -1,1 +1,1 @@
-Run `agy-looper pack-context` (pass `--files ...` if specific files were discussed), then tell the user the secret-redacted project context is on their clipboard and ready to paste into Gemini Task.
+Run `agy-looper pack-context --files <2-3 key entry files>` (fallback: `python .bridge/run.py pack-context ...`), then tell the user the redacted project context is on their clipboard and ready to paste into Gemini Web (`/agy-architect`).

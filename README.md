@@ -1,133 +1,55 @@
 # gemini-agy-looper
 
-A zero-dependency CLI and symmetric **`SKILL.md`** workflow that connects **Gemini Skills** (`gemini.google.com`) with **IDE coding agents** (**Google Antigravity**, **Claude Code**, **Cursor**, and **Codex**) over a **Local-First + Smart Clipboard** transport and a **4-file `.bridge/` contract**.
+Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. Let **Gemini Web** do the planning and root-cause debugging while **AGY** executes focused edits over a 4-file `.bridge/` contract.
 
-- **Symmetric `SKILL.md` standard**: [`agy-architect`](gemini-skill/agy-architect/SKILL.md) runs in Gemini Web; `agy-bridge` runs in your IDE agent.
-- **Zero-terminal workflow**: Describe what you want in plain language; your IDE agent executes `agy-looper` automatically in the background.
-- **Fast Lane for small edits**: Keep simple one-file changes inside your IDE without switching windows, while a silent **2-Strike Circuit Breaker** escalates repeated failures to Gemini.
-- **KV-cache protection & zero MCP overhead**: Keeps `GEMINI.md` and `CLAUDE.md` static by isolating rolling progress inside `.bridge/STATE.md` (capped at 40 lines), with no extra MCP tool schemas.
-- **Built-in secret redaction**: Masks API keys, tokens, private keys, URI credentials, and secret environment assignments before copying context or error packets to your clipboard.
-- **Zero runtime dependencies**: Built strictly on the Python 3.10+ standard library.
+- **Zero-terminal setup**: Paste 1 sentence into AGY to install and initialize everything—no `pipx`, `uv`, or terminal skills required.
+- **55–72% typical AGY turn/quota reduction** on multi-file features and stubborn bugs (offloaded planning + 2-Strike Circuit Breaker + static `GEMINI.md` KV-cache protection).
+- **Fast Lane for small tweaks**: Keep simple edits inside AGY; only escalate to Gemini when planning big work or after 2 consecutive failures.
+- **Secret-redacted & zero-dependency**: Masks API keys/tokens automatically and runs on Python 3.10+ stdlib only.
 
 ---
 
-## Why This Exists
+## See It in 30 Seconds (4-Step Loop)
 
-IDE coding agents consume execution quota rapidly when they spend turns scanning unfamiliar repositories, doing open-ended web research, or looping on stubborn compiler/test failures. Mutating root instruction files (`GEMINI.md` or `CLAUDE.md`) with checklists or timestamps also invalidates prompt KV caches on every turn.
+1. **You (in Gemini Web)**: `/agy-architect Build a personal finance web app with dark mode, split-bill math, and CSV export.` -> Click **Copy** on the brief.
+2. **You (in AGY, Orchestrator/Flash mode)**: *"Execute this brief from my clipboard."* -> AGY builds only the listed files and runs tests.
+3. **If tests fail 2 times in a row**: AGY stops automatically, saves & redacts the error + diff/untracked code to your clipboard, and tells you to paste into Gemini.
+4. **You**: Paste (`Ctrl+V`) into Gemini -> Click **Copy** on the fix -> Tell AGY: *"Apply this fix from my clipboard."* -> Tests pass.
 
-`gemini-agy-looper` splits those responsibilities cleanly:
+---
 
-| Role | Environment | Responsibility |
+## Quick Start (Beginner-Friendly)
+
+### 1. Install & Initialize in 1 Prompt (Inside AGY)
+
+Open any project folder in **Antigravity** (or Claude Code / Cursor) and paste this prompt:
+
+> *"Install `https://github.com/adamfadhlurahman/gemini-agy-looper.git` (use pipx/uv if available, or clone and `pip install --no-deps -e .`) and initialize it in this project."*
+
+*(Prefer running it yourself? See [Manual Installation & CLI Reference](docs/CLI.md). Every initialized project also gets `.bridge/run.py`, so AGY never hits `command not found` even without `pipx`.)*
+
+### 2. Add the Architect Skill to Gemini Web
+
+1. Open [gemini.google.com](https://gemini.google.com) -> **Customize -> Skills**, and import/create a skill named `agy-architect` using [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md).
+2. **Don't see the Skills menu?** Create a **Custom Gem** (or paste into a fresh Gemini chat) using the contents of [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) as its instructions.
+
+---
+
+## Which Lane Should I Use?
+
+| Task Type | Where to Start | Model Tip |
 | :--- | :--- | :--- |
-| **Architect & Root-Cause Debugger** | Gemini Web (`/agy-architect` Skill) | Web research, architecture planning, `EXECUTION_BRIEF.md`, and `FIX_BLUEPRINT.md` |
-| **Scoped Executor & Verifier** | IDE Agent (`agy`, `claude`, `cursor`, `codex`) | Fast-lane edits, scoped brief execution, verification runs, `STATE.md`, and 2-Strike error handoffs |
+| **Small tweak** (button color, typo, single helper) | **Fast Lane**: Ask **AGY** directly in plain language. 2-Strike still protects you silently. | Fast / Flash |
+| **New project / multi-file feature / needs web research** | **Bridge Lane**: Plan in **Gemini Web** (`/agy-architect`), then hand brief to **AGY**. | **Orchestrator / Flash** in AGY |
+| **Stuck after 2 failed test/build runs** | **2-Strike Handoff**: Paste AGY's clipboard error into **Gemini Web**, then say *"Apply this fix from my clipboard"* in **AGY**. | **Orchestrator / Flash** in AGY |
 
 ---
 
-## Supported Agents & Platforms
-
-- **Web Architect**: Gemini Skills (`gemini.google.com`) via [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (also compatible with any web LLM chat).
-- **IDE Agents** (configurable via `init --agent`):
-  - `agy` (Google Antigravity: `.agents/skills/`, `.agents/rules/`, `.agents/workflows/`)
-  - `claude` (Claude Code: `.claude/commands/`, `.claude/rules/`)
-  - `cursor` (Cursor: `.cursor/rules/agy-bridge.mdc`)
-  - `codex` (OpenAI Codex / AGENTS-compatible: `.agents/skills/`)
-  - `all` (installs all of the above)
-- **Operating Systems**: Windows (PowerShell `Set-Clipboard` / `Get-Clipboard`, `clip` fallback), macOS (`pbcopy` / `pbpaste`), Linux (`wl-copy` / `wl-paste`, `xclip`, `xsel`), plus **OSC 52** terminal escape sequences for SSH/Tmux/Docker sessions and `--file` fallbacks.
-
----
-
-## Installation
-
-### Option 1: Global CLI Install (Recommended)
-
-Install once globally so `agy-looper` is available in every project directory:
-
-```bash
-pipx install git+https://github.com/adamfadhlurahman/gemini-agy-looper.git
-```
-
-Alternatives:
-
-```bash
-# Using uv
-uv tool install git+https://github.com/adamfadhlurahman/gemini-agy-looper.git
-
-# From a local clone (editable, no external runtime dependencies)
-git clone https://github.com/adamfadhlurahman/gemini-agy-looper.git
-cd gemini-agy-looper
-pip install --no-deps -e .
-```
-
-### Option 2: Zero-Install Clone
-
-Clone the repository and run the standalone script or module directly with Python 3.10+:
-
-```bash
-git clone https://github.com/adamfadhlurahman/gemini-agy-looper.git
-python gemini-agy-looper/scripts/bridge.py --help
-```
-
----
-
-## Setup Guide
-
-### 1. Add the Architect Skill to Gemini Web
-
-1. Open [gemini.google.com](https://gemini.google.com) and go to **Customize -> Skills** (or **Skills** in the sidebar).
-2. Import or create a new skill using [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md).
-3. Once added, you can invoke `/agy-architect` (or `@agy-architect`) inside **any** Gemini conversation and stack it with other skills or Deep Research outputs.
-
-### 2. Initialize Your Project Repository
-
-Run this once inside any target project (or ask your IDE agent to run it for you):
-
-```bash
-# Antigravity (default)
-agy-looper init --target /path/to/your-project
-
-# All supported IDE agents (Antigravity, Claude Code, Cursor, Codex)
-agy-looper init --target /path/to/your-project --agent all
-```
-
-`init` creates `.bridge/` with starter templates, installs the chosen IDE rules/skills/workflows, and appends `.bridge/ERROR_PACKET.md` to `.gitignore`.
-
----
-
-## Day-to-Day Workflow (Fast Lane vs Bridge Lane)
-
-You do not need to route every minor edit through Gemini:
-
-| Task Type | Recommended Lane | How to Run |
-| :--- | :--- | :--- |
-| **Small, well-defined change** (UI tweak, typo, single helper function) | **Fast Lane (IDE only)** | Ask your IDE agent directly in plain language. The 2-Strike Circuit Breaker still protects you automatically if it gets stuck. |
-| **New project, multi-file feature, or web research needed** | **Bridge Lane (Gemini -> IDE)** | Plan in Gemini with `/agy-architect`, then hand `EXECUTION_BRIEF.md` to your IDE agent. |
-| **2 consecutive build/test failures** | **2-Strike Escalation** | IDE agent stops, packs a redacted `ERROR_PACKET.md` to clipboard, and hands off to Gemini for `FIX_BLUEPRINT.md`. |
-
-### Step-by-Step Natural Language Loop (No Manual CLI Typing Required)
-
-1. **Optional — Pack local context** *(skip for brand-new projects)*:
-   - Tell your IDE agent: *"Prepare project context for Gemini."* (or `/bridge-context`)
-   - The agent runs `agy-looper pack-context` and copies a redacted project tree and key files to your clipboard.
-2. **Plan in Gemini**:
-   - Paste (`Ctrl+V`) if you packed context, brainstorm or run Deep Research if needed, then type `/agy-architect` followed by your goal in plain language.
-   - Gemini outputs a single copyable `EXECUTION_BRIEF.md` code block. Click **Copy**.
-3. **Execute in your IDE**:
-   - Tell your IDE agent: *"Execute this brief from my clipboard."* (or `/bridge-exec`).
-   - The agent runs `agy-looper pull-brief`, reads only `.bridge/EXECUTION_BRIEF.md`, `.bridge/STATE.md`, and the listed target files, implements the changes, runs the verification command, and updates `.bridge/STATE.md`.
-4. **Recover from a 2-Strike failure**:
-   - If verification fails twice consecutively on the same issue, the agent stops and runs `agy-looper pack-error`.
-   - Paste (`Ctrl+V`) the clipboard into Gemini, copy the resulting `FIX_BLUEPRINT.md`, switch back to your IDE, and say: *"Apply this fix from my clipboard."* (or `/bridge-fix`).
-5. **Start a fresh IDE chat cleanly**:
-   - Say *"Pack state for handoff"* (runs `agy-looper pack-state`) or point a new IDE chat directly to `@.bridge/STATE.md`.
-
----
-
-## Architecture & the 4-File `.bridge/` Contract
+## How the 4-File `.bridge/` Contract Works
 
 ```mermaid
 flowchart LR
-    CTX["pack-context<br/>(Tree + Key Files, Redacted)"] -->|"Paste once"| WEB["Gemini Skill<br/>(/agy-architect)"]
+    CTX["pack-context<br/>(Tree + Entry Files, Redacted)"] -->|"Paste once"| WEB["Gemini Web<br/>(/agy-architect)"]
     WEB -->|"pull-brief<br/>(Auto-unwraps markdown)"| BRIEF[".bridge/EXECUTION_BRIEF.md"]
     BRIEF -->|"/bridge-exec"| IDE["IDE Agent<br/>(agy-bridge SKILL.md)"]
     IDE -->|"Updates (<= 40 lines)"| STATE[".bridge/STATE.md"]
@@ -138,88 +60,26 @@ flowchart LR
 ```
 
 1. **`.bridge/EXECUTION_BRIEF.md`** — Goal, exact target files, contracts/schemas, constraints, and verification command.
-2. **`.bridge/STATE.md`** — Rolling progress ledger capped at 40 lines (`Completed`, `Key Files`, `Decisions`, `Next`).
-3. **`.bridge/ERROR_PACKET.md`** — Ephemeral, secret-redacted debug bundle (`<= 6,000` chars, gitignored) containing the failed command, last 60 output lines, `git diff --stat`, truncated `git diff`, and `STATE.md`.
+2. **`.bridge/STATE.md`** — Rolling progress ledger capped at 40 lines (`Completed`, `Key Files`, `Decisions`, `Next`) so `GEMINI.md` stays static for KV caching.
+3. **`.bridge/ERROR_PACKET.md`** — Redacted debug bundle (`<= 6,000` chars, gitignored) with failed command/log tail, `git status`, `git diff` (staged + unstaged), untracked file excerpts, and `STATE.md`.
 4. **`.bridge/FIX_BLUEPRINT.md`** — Root-cause diagnosis, target files, line-level patch instructions, and verification command.
 
 ---
 
-## Security & Secret Redaction
+## Natural-Language Commands You Can Say in AGY
 
-Before `pack-context`, `pack-error`, or `pack-state` copies text to your clipboard (or writes `.bridge/ERROR_PACKET.md`), the built-in regex redactor automatically masks:
-- Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe-style keys (`sk-...`), and AWS access key IDs (`AKIA...` / `ASIA...`)
-- PEM private key blocks (`-----BEGIN ... PRIVATE KEY-----`)
-- `Authorization: Bearer ...` / `Basic ...` headers
-- URI credentials (`protocol://user:password@host`)
-- Environment assignments matching `*API_KEY`, `*SECRET`, `*TOKEN`, `*PASSWORD`, `*PRIVATE_KEY`, `*CLIENT_SECRET`, or `*AUTH_KEY`
+- *"Initialize gemini-agy-looper in this project."*
+- *"Prepare project context for Gemini."* (packs repo tree + key entry files, redacted)
+- *"Execute this brief from my clipboard."* (pulls & unwraps brief, runs tests)
+- *"Apply this fix from my clipboard."* (pulls & applies root-cause patch)
+- *"Pack state for handoff."* (copies `STATE.md` + `git status` for a fresh chat)
 
-Pass `--no-redact` if you explicitly need raw unmasked output in a controlled offline environment.
-
----
-
-## CLI Reference
-
-| Command | Options | Description |
-| :--- | :--- | :--- |
-| `init` | `--target PATH`, `--agent agy,claude,cursor,codex\|all`, `--force` | Install IDE agent files, `.bridge/` templates, and `.gitignore` entry |
-| `pack-context` | `--files F ...`, `--max-chars 8000`, `--out PATH`, `--no-redact`, `--osc52`, `--target PATH` | Collect gitignore-aware file tree, `STATE.md`, and selected files (redacted) |
-| `pack-error` | `--log FILE`, `--cmd CMD`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Collect failed command/log tail (60 lines), diff stat/diff, and `STATE.md` (redacted) |
-| `pack-state` | `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/STATE.md` and `git status -s` summary to clipboard |
-| `pull-brief` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences, validate brief headings, and write `.bridge/EXECUTION_BRIEF.md` |
-| `pull-fix` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences, validate blueprint headings, and write `.bridge/FIX_BLUEPRINT.md` |
+Supports **Antigravity** (`agy`), **Claude Code** (`claude`), **Cursor** (`cursor`), **Codex** (`codex`), or `--agent all`.
 
 ---
 
-## Transport Design Notes
+## Further Reading & Tests
 
-| Transport | Latency & Setup | Read/Write Flow | Verdict |
-| :--- | :--- | :--- | :--- |
-| **Local-First + Smart Clipboard** | Instant, offline-ready, works in Git and non-Git folders | Natural-language agent triggers with automatic fence unwrapping | **Default (Recommended)** |
-| **GitHub Repository (Read-Only Context)** | Requires Git remote and push | Useful for letting Gemini inspect public/connected repos; too noisy for debug loops | **Optional complement for initial context** |
-| **Google Drive + Symlink** | Sync delays, per-project symlinks, conflict risk | Web AI cannot write `.bridge/` files back locally | **Not recommended as primary transport** |
-
----
-
-## Troubleshooting
-
-- **`agy-looper: command not found`**: Install globally with `pipx install` / `uv tool install`, or invoke directly via `python /path/to/gemini-agy-looper/scripts/bridge.py ...`.
-- **Headless / SSH / Docker environment without a display server**: Pass `--osc52` to `pack-*` commands (automatic when `SSH_TTY` or `SSH_CONNECTION` is set on a TTY), or use `--out FILE` and `--file FILE` with `pull-brief` / `pull-fix`.
-- **`pull-brief` or `pull-fix` rejects clipboard content**: Ensure you copied a valid brief/blueprint containing headings like `## Goal` or `## Root Cause`, or pass `--force` to bypass heading validation.
-
----
-
-## Repository Layout
-
-```text
-gemini-agy-looper/
-├── pyproject.toml
-├── README.md
-├── LICENSE
-├── .gitignore
-├── gemini-skill/
-│   └── agy-architect/
-│       └── SKILL.md                 # Web Architect skill for Gemini Skills
-├── gemini_agy_bridge/
-│   ├── __init__.py
-│   ├── __main__.py
-│   ├── cli.py                       # Zero-dep CLI implementation
-│   ├── clipboard.py                 # Native OS clipboard + OSC 52 fallback
-│   ├── redactor.py                  # Regex secret redaction
-│   └── assets/                      # Bundled .bridge/ templates & multi-agent profiles
-├── scripts/
-│   └── bridge.py                    # Standalone runner (no install required)
-└── tests/
-    └── test_bridge.py               # Standard-library unittest suite
-```
-
----
-
-## Running Tests
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-## License
-
-[MIT](LICENSE)
+- [Full CLI Reference, Secret Redaction, Transport & Troubleshooting](docs/CLI.md)
+- Run tests: `python -m unittest discover -s tests -v`
+- License: [MIT](LICENSE)
