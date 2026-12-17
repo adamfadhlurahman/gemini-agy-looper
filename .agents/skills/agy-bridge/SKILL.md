@@ -13,19 +13,17 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 
 ## 2. Natural-Language Triggers
 - **Prepare context** ("siapkan konteks", "pack context", `/bridge-context`):
-  Run `agy-looper pack-context` (pass `--files <2-3 key entry files>` if non-default, or `python .bridge/run.py pack-context ...`), then tell the user: *"Redacted project context is on your clipboard—paste (`Ctrl+V`) into Gemini Web with `/agy-architect`."*
+  Run `agy-looper pack-context --skeleton` for multi-file repos (or `pack-context --files <2-3 key entry files>`; fallback `python .bridge/run.py ...`), then tell the user: *"Redacted project context is on your clipboard—paste (`Ctrl+V`) into Gemini Web with `/agy-architect`."*
 - **Execute brief** ("kerjain brief dari clipboard", "execute brief", `/bridge-exec`):
   1. Run `agy-looper pull-brief` (or `python .bridge/run.py pull-brief`) unless the brief was pasted directly in chat (save pasted text to `.bridge/EXECUTION_BRIEF.md`).
   2. Read **only** `@.bridge/EXECUTION_BRIEF.md`, `@.bridge/STATE.md`, and the named `## Target Files`.
-  3. Implement within constraints, run `## Verification Command` (save output as UTF-8 to `.bridge/last_run.log` on failure), and update `.bridge/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
+  3. Implement within constraints, then run **`agy-looper verify`** (which runs `## Verification Command`, enforces the 2-Strike Circuit Breaker automatically, and checks target-file drift). On pass, update `.bridge/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
 - **Apply fix** ("terapkan fix dari clipboard", "apply fix", `/bridge-fix`):
   1. Run `agy-looper pull-fix` (or `python .bridge/run.py pull-fix`), or save pasted fix text to `.bridge/FIX_BLUEPRINT.md`.
-  2. Read `@.bridge/FIX_BLUEPRINT.md` and only its target files, apply patch, verify, and update `.bridge/STATE.md`.
-- **Session handoff** ("pack state", "siapkan handoff"):
-  Run `agy-looper pack-state` (or `python .bridge/run.py pack-state`) to copy `.bridge/STATE.md` + `git status` for a clean fresh chat.
+  2. Read `@.bridge/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/STATE.md`.
+- **Session handoff & stats** ("pack state", "siapkan handoff", "bridge stats"):
+  Run `agy-looper pack-state` for a clean fresh chat, or `agy-looper stats` to show saved quota turns.
 
 ## 3. Mandatory 2-Strike Circuit Breaker (Both Lanes)
-If any build, lint, or test command fails **2 consecutive times** on the same issue:
-1. **STOP** all file edits immediately.
-2. Save the failing output to `.bridge/last_run.log` and run `agy-looper pack-error --log .bridge/last_run.log --cmd "<failing_cmd>"` (or `python .bridge/run.py pack-error ...`; `--cmd` alone has a 60s timeout).
-3. Tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard—paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*
+- When running `agy-looper verify` on `EXECUTION_BRIEF.md` or `FIX_BLUEPRINT.md`, Strike 2 automatically writes `.bridge/ERROR_PACKET.md`, redacts secrets, copies to clipboard, and exits with code `2`.
+- Even in **Fast Lane** (`--cmd` or direct commands), if any build/lint/test fails **2 consecutive times** on the same issue, **STOP** editing immediately, run `agy-looper pack-error --log .bridge/last_run.log --cmd "<failing_cmd>"` (or `agy-looper verify --cmd "<failing_cmd>"`), and tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard—paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*

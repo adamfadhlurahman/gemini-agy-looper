@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import json
 import os
 import re
 import shutil
@@ -13,6 +15,7 @@ from pathlib import Path
 
 from .clipboard import copy_to_clipboard, detect_clipboard_tool, read_from_clipboard
 from .redactor import filter_sensitive_diff, is_sensitive_path, redact_secrets
+from .skeleton import extract_skeleton
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 ASSETS_ROOT = PACKAGE_ROOT / "assets"
@@ -31,6 +34,8 @@ BRIDGE_GITIGNORE_ENTRIES = (
     ".bridge/ERROR_PACKET.md",
     ".bridge/last_run.log",
     ".bridge/run.py",
+    ".bridge/strikes.json",
+    ".bridge/metrics.json",
 )
 
 BRIDGE_TEMPLATE_FILES = (
@@ -686,17 +691,169 @@ def _format_error_packet(
     return _truncate_text(packet, max_chars)
 
 
-def cmd_pack_error(args: argparse.Namespace) -> int:
-    """Build .bridge/ERROR_PACKET.md (secret-redacted) and copy to clipboard."""
-    if args.max_chars <= 0:
-        print("Error: --max-chars must be positive", file=sys.stderr)
-        return 1
+DEFAULT_METRICS = {
+    "context_packs": 0,
+    "briefs_pulled": 0,
+    "fixes_pulled": 0,
+    "verifications_passed": 0,
+    "verifications_failed": 0,
+    "breakers_triggered": 0,
+    "secrets_redacted": 0,
+}
 
-    target = Path(args.target).resolve()
+
+def _estimate_tokens(text: str) -> int:
+    """Rough ~4 chars/token estimate for packet sizing output."""
+    return max(1, (len(text) + 3) // 4) if text else 0
+
+
+def _load_json(path: Path, default: dict) -> dict:
+    if not path.is_file():
+        return dict(default)
+    try:
+        loaded = json.loads(_read_text_smart(path))
+        if isinstance(loaded, dict):
+            merged = dict(default)
+            merged.update(loaded)
+            return merged
+    except (OSError, ValueError):
+        pass
+    return dict(default)
+
+
+def _save_json(path: Path, payload: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _record_metrics(target: Path, **deltas: int) -> None:
+    """Update local .bridge/metrics.json counters without affecting exit status."""
+    bridge_dir = target / ".bridge"
+    if not bridge_dir.is_dir():
+        return
+    metrics_path = bridge_dir / "metrics.json"
+    data = _load_json(metrics_path, DEFAULT_METRICS)
+    for key, delta in deltas.items():
+        if delta:
+            data[key] = int(data.get(key, 0)) + int(delta)
+    _save_json(metrics_path, data)
+
+
+def _extract_markdown_section(markdown_text: str, heading: str) -> str:
+    """Extract the body of a ## Heading section up to the next ## Heading."""
+    lines = markdown_text.splitlines()
+    target_heading = f"## {heading}".lower()
+    in_section = False
+    collected: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if in_section:
+                break
+            if stripped.lower() == target_heading:
+                in_section = True
+            continue
+        if in_section:
+            collected.append(line)
+    return "\n".join(collected).strip()
+
+
+def _parse_verification_command(markdown_text: str) -> str | None:
+    """Extract a runnable verification command from ## Verification Command."""
+    section = _extract_markdown_section(markdown_text, "Verification Command")
+    if not section:
+        return None
+
+    in_fence = False
+    fenced_lines: list[str] = []
+    plain_lines: list[str] = []
+    for raw in section.splitlines():
+        s = raw.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not s or s.startswith("#"):
+            continue
+        if in_fence:
+            fenced_lines.append(s)
+        else:
+            plain_lines.append(s.strip("`"))
+
+    candidates = fenced_lines or plain_lines
+    return candidates[0] if candidates else None
+
+
+def _parse_target_files(markdown_text: str) -> set[str]:
+    """Extract planned relative file paths from ## Target Files."""
+    section = _extract_markdown_section(markdown_text, "Target Files")
+    if not section:
+        return set()
+    targets: set[str] = set()
+    for line in section.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        backticked = re.findall(r"`([^`]+)`", s)
+        if backticked:
+            for item in backticked:
+                cleaned = item.replace("\\", "/").removeprefix("./")
+                if "/" in cleaned or "." in cleaned:
+                    targets.add(cleaned)
+            continue
+        if s.startswith(("-", "*")):
+            token = s[1:].strip().split()[0].strip("`:,")
+            cleaned = token.replace("\\", "/").removeprefix("./")
+            if "/" in cleaned or "." in cleaned:
+                targets.add(cleaned)
+    return targets
+
+
+def _resolve_active_contract(target: Path, source: str) -> tuple[Path | None, str]:
+    """Pick the active brief/blueprint file (auto chooses newer non-template file)."""
+    bridge_dir = target / ".bridge"
+    brief_path = bridge_dir / "EXECUTION_BRIEF.md"
+    fix_path = bridge_dir / "FIX_BLUEPRINT.md"
+
+    if source == "brief":
+        return (brief_path if brief_path.is_file() else None), "brief"
+    if source == "fix":
+        return (fix_path if fix_path.is_file() else None), "fix"
+
+    candidates: list[tuple[float, Path, str]] = []
+    for path, kind in ((fix_path, "fix"), (brief_path, "brief")):
+        if not path.is_file():
+            continue
+        text = _read_text_smart(path)
+        if _parse_verification_command(text):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            candidates.append((mtime, path, kind))
+
+    if not candidates:
+        return None, source
+    # Prefer newer file; on tie prefer fix
+    candidates.sort(key=lambda item: (item[0], 1 if item[2] == "fix" else 0), reverse=True)
+    _, chosen, kind = candidates[0]
+    return chosen, kind
+
+
+def _run_pack_error_internal(
+    target: Path,
+    cmd_label: str,
+    log_tail: str,
+    max_chars: int = DEFAULT_MAX_ERROR_CHARS,
+    no_redact: bool = False,
+    use_osc52: bool = False,
+) -> tuple[Path, str, int, bool, str]:
+    """Build redacted ERROR_PACKET.md, copy to clipboard, and record metrics."""
     bridge_dir = target / ".bridge"
     bridge_dir.mkdir(parents=True, exist_ok=True)
 
-    cmd_label, log_tail = _collect_error_output(args, target)
     diff_stat, diff_body, untracked_body, referenced_body = _collect_git_error_context(target, log_tail)
 
     state_path = bridge_dir / "STATE.md"
@@ -706,7 +863,7 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
         state_body = "(no .bridge/STATE.md found)"
 
     redactions = 0
-    if not args.no_redact:
+    if not no_redact:
         cmd_label, n0 = redact_secrets(cmd_label)
         log_tail, n1 = redact_secrets(log_tail)
         diff_body, omitted_diffs = filter_sensitive_diff(diff_body)
@@ -722,16 +879,35 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
         diff_stat=diff_stat,
         diff_body=diff_body,
         state_body=state_body,
-        max_chars=args.max_chars,
+        max_chars=max_chars,
         untracked_body=untracked_body,
         referenced_body=referenced_body,
     )
 
     out_path = bridge_dir / "ERROR_PACKET.md"
     out_path.write_text(packet, encoding="utf-8")
+    copied, info = copy_to_clipboard(packet, use_osc52=use_osc52)
+    _record_metrics(target, secrets_redacted=redactions)
+    return out_path, packet, redactions, copied, info
 
-    copied, info = copy_to_clipboard(packet, use_osc52=args.osc52)
-    print(f"Wrote {out_path} ({len(packet)} chars)")
+
+def cmd_pack_error(args: argparse.Namespace) -> int:
+    """Build .bridge/ERROR_PACKET.md (secret-redacted) and copy to clipboard."""
+    if args.max_chars <= 0:
+        print("Error: --max-chars must be positive", file=sys.stderr)
+        return 1
+
+    target = Path(args.target).resolve()
+    cmd_label, log_tail = _collect_error_output(args, target)
+    out_path, packet, redactions, copied, info = _run_pack_error_internal(
+        target=target,
+        cmd_label=cmd_label,
+        log_tail=log_tail,
+        max_chars=args.max_chars,
+        no_redact=args.no_redact,
+        use_osc52=args.osc52,
+    )
+    print(f"Wrote {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)")
     if redactions:
         print(f"Redacted {redactions} potential secret(s).")
     if copied:
@@ -760,6 +936,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         state_text = "(no .bridge/STATE.md found)"
 
     selected_files: list[Path] = []
+    max_auto_files = 8 if getattr(args, "skeleton", False) else 6
     if args.files:
         for raw_file in args.files:
             candidate = Path(raw_file)
@@ -770,14 +947,36 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
             selected_files.append(resolved)
     else:
         seen_paths: set[Path] = set()
+        # 1. Prioritize active modified/untracked files from git status
+        if _is_git_repo(target):
+            ok_st, status_out = _run_git(target, ["status", "--porcelain"])
+            if ok_st and status_out:
+                for line in status_out.splitlines():
+                    if len(line) < 4:
+                        continue
+                    rel_part = line[3:].strip().strip('"')
+                    if " -> " in rel_part:
+                        rel_part = rel_part.split(" -> ", 1)[1].strip('"')
+                    candidate = target / rel_part
+                    if candidate.is_file() and candidate.resolve() not in seen_paths:
+                        top_dir = rel_part.replace("\\", "/").split("/", 1)[0]
+                        if top_dir not in IGNORED_DIRS and not is_sensitive_path(rel_part):
+                            seen_paths.add(candidate.resolve())
+                            selected_files.append(candidate)
+                    if len(selected_files) >= max_auto_files // 2 + 1:
+                        break
+        # 2. Add repo metadata defaults
         for name in DEFAULT_CONTEXT_CANDIDATES:
+            if len(selected_files) >= max_auto_files:
+                break
             candidate = target / name
-            if candidate.is_file():
+            if candidate.is_file() and candidate.resolve() not in seen_paths:
                 seen_paths.add(candidate.resolve())
                 selected_files.append(candidate)
+        # 3. Add framework entry points
         entry_added = 0
         for name in ENTRY_POINT_CANDIDATES:
-            if entry_added >= 3 or len(selected_files) >= 6:
+            if entry_added >= 3 or len(selected_files) >= max_auto_files:
                 break
             candidate = target / name
             if candidate.is_file() and candidate.resolve() not in seen_paths:
@@ -785,6 +984,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
                 selected_files.append(candidate)
                 entry_added += 1
 
+    use_skeleton = bool(getattr(args, "skeleton", False))
     file_sections: list[str] = []
     per_file_budget = max(400, (args.max_chars // 2) // max(1, len(selected_files)))
     for path in selected_files:
@@ -796,8 +996,14 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
             print(f"Skipped sensitive file: {rel}")
             continue
         content = _read_text_smart(path).strip()
+        label = f"### `{rel}`"
+        if use_skeleton:
+            condensed, was_condensed = extract_skeleton(path, content)
+            if was_condensed:
+                content = condensed
+                label = f"### `{rel}` (skeleton)"
         excerpt = _truncate_text(content, per_file_budget)
-        file_sections.append(f"### `{rel}`\n```text\n{excerpt}\n```")
+        file_sections.append(f"{label}\n```text\n{excerpt}\n```")
 
     files_block = "\n\n".join(file_sections) if file_sections else "(no files selected)"
 
@@ -815,6 +1021,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         raw_packet, redactions = redact_secrets(raw_packet)
 
     packet = _truncate_text(raw_packet, args.max_chars)
+    _record_metrics(target, context_packs=1, secrets_redacted=redactions)
 
     if args.out:
         out_path = Path(args.out)
@@ -822,13 +1029,16 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
             out_path = target / out_path
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(packet, encoding="utf-8")
-        print(f"Wrote context packet to {out_path} ({len(packet)} chars)")
+        print(f"Wrote context packet to {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)")
 
     copied, info = copy_to_clipboard(packet, use_osc52=args.osc52)
     if redactions:
         print(f"Redacted {redactions} potential secret(s).")
     if copied:
-        print(f"Copied PROJECT_CONTEXT ({len(packet)} chars) to clipboard via {info}.")
+        print(
+            f"Copied PROJECT_CONTEXT ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens) "
+            f"to clipboard via {info}."
+        )
     else:
         print(f"Warning: clipboard copy unavailable ({info}).")
         if not args.out:
@@ -863,11 +1073,15 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
     if not args.no_redact:
         summary, redactions = redact_secrets(summary)
 
+    _record_metrics(target, secrets_redacted=redactions)
     copied, info = copy_to_clipboard(summary, use_osc52=args.osc52)
     if redactions:
         print(f"Redacted {redactions} potential secret(s).")
     if copied:
-        print(f"Copied compact state handoff ({len(summary)} chars) to clipboard via {info}.")
+        print(
+            f"Copied compact state handoff ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens) "
+            f"to clipboard via {info}."
+        )
     else:
         print(f"Warning: clipboard copy unavailable ({info}). Summary follows:\n")
         print(summary)
@@ -966,7 +1180,12 @@ def _pull_to_bridge(
     dst_path = bridge_dir / filename
     normalized = content.rstrip("\r\n") + "\n"
     dst_path.write_text(normalized, encoding="utf-8")
-    print(f"Wrote {dst_path} from {source_desc} ({len(normalized)} chars).")
+    metric_key = "briefs_pulled" if filename == "EXECUTION_BRIEF.md" else "fixes_pulled"
+    _record_metrics(target, **{metric_key: 1})
+    print(
+        f"Wrote {dst_path} from {source_desc} "
+        f"({len(normalized)} chars, ~{_estimate_tokens(normalized)} tokens)."
+    )
     return 0
 
 
@@ -978,6 +1197,212 @@ def cmd_pull_brief(args: argparse.Namespace) -> int:
 def cmd_pull_fix(args: argparse.Namespace) -> int:
     """Pull fix blueprint into .bridge/FIX_BLUEPRINT.md."""
     return _pull_to_bridge(args, "FIX_BLUEPRINT.md", FIX_MARKERS, "FIX_BLUEPRINT")
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    """Run verification command with mechanical 2-Strike Circuit Breaker and drift check."""
+    target = Path(args.target).resolve()
+    bridge_dir = target / ".bridge"
+    strikes_path = bridge_dir / "strikes.json"
+
+    if getattr(args, "reset", False):
+        _save_json(strikes_path, {"cmd": "", "count": 0, "last_exit": 0})
+        print("Reset 2-Strike counter (0/2).")
+        return 0
+
+    contract_path, contract_kind = _resolve_active_contract(target, getattr(args, "source", "auto"))
+    planned_targets: set[str] = set()
+    cmd = args.cmd
+    if contract_path is not None:
+        contract_text = _read_text_smart(contract_path)
+        planned_targets = _parse_target_files(contract_text)
+        if not cmd:
+            cmd = _parse_verification_command(contract_text)
+
+    if not cmd:
+        print(
+            "Error: no verification command found in .bridge/FIX_BLUEPRINT.md or .bridge/EXECUTION_BRIEF.md. "
+            "Pass --cmd \"<command>\" or pull a valid brief/blueprint first.",
+            file=sys.stderr,
+        )
+        return 1
+
+    timeout_sec = max(1, getattr(args, "timeout", DEFAULT_CMD_TIMEOUT))
+    bridge_dir.mkdir(parents=True, exist_ok=True)
+    log_path = bridge_dir / "last_run.log"
+
+    timed_out = False
+    try:
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            cwd=target,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            timeout=timeout_sec,
+            check=False,
+        )
+        exit_code = proc.returncode
+        combined_parts = [p.rstrip() for p in (proc.stdout, proc.stderr) if p and p.strip()]
+        combined = "\n".join(combined_parts)
+    except subprocess.TimeoutExpired as exc:
+        timed_out = True
+        exit_code = 124
+        combined_parts = [
+            p.rstrip()
+            for p in (_decode_stream(exc.stdout), _decode_stream(exc.stderr))
+            if p and p.strip()
+        ]
+        combined = "\n".join(combined_parts)
+        if not combined:
+            combined = f"(command timed out after {timeout_sec}s)"
+
+    log_path.write_text((combined + "\n") if combined else "", encoding="utf-8")
+
+    if exit_code == 0 and not timed_out:
+        _save_json(
+            strikes_path,
+            {
+                "cmd": cmd,
+                "count": 0,
+                "last_exit": 0,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        _record_metrics(target, verifications_passed=1)
+        source_label = f" ({contract_kind})" if contract_path else ""
+        print(f"[PASS]{source_label} `{cmd}` passed. Strike counter reset (0/2).")
+
+        if planned_targets and _is_git_repo(target):
+            ok_st, status_out = _run_git(target, ["status", "--porcelain"])
+            if ok_st and status_out:
+                drift: list[str] = []
+                for line in status_out.splitlines():
+                    if len(line) < 4:
+                        continue
+                    rel_part = line[3:].strip().strip('"')
+                    if " -> " in rel_part:
+                        rel_part = rel_part.split(" -> ", 1)[1].strip('"')
+                    rel_norm = rel_part.replace("\\", "/").removeprefix("./").rstrip("/")
+                    top_dir = rel_norm.split("/", 1)[0]
+                    if rel_norm == ".gitignore" or top_dir in IGNORED_DIRS:
+                        continue
+                    if rel_norm not in planned_targets:
+                        drift.append(rel_norm)
+                if drift:
+                    print(
+                        f"[WARN] Modified file(s) outside ## Target Files: {', '.join(drift[:6])}"
+                    )
+        return 0
+
+    prev = _load_json(strikes_path, {"cmd": "", "count": 0, "last_exit": 0})
+    prev_count = int(prev.get("count", 0)) if prev.get("cmd") == cmd else 0
+    new_count = prev_count + 1
+    _save_json(
+        strikes_path,
+        {
+            "cmd": cmd,
+            "count": new_count,
+            "last_exit": exit_code,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    _record_metrics(target, verifications_failed=1)
+
+    log_tail = _tail_lines(combined, MAX_LOG_LINES) or "(no output)"
+    status_tag = f"timed out after {timeout_sec}s" if timed_out else f"exit {exit_code}"
+
+    if new_count < 2:
+        print(f"[FAIL] Strike {new_count}/2: `{cmd}` ({status_tag}). Log saved to {log_path}.")
+        if log_tail:
+            print(_tail_lines(log_tail, 15))
+        print("Retry once; a second consecutive failure will trigger the 2-Strike Circuit Breaker.")
+        return exit_code or 1
+
+    cmd_label = f"{cmd} ({status_tag})"
+    out_path, packet, redactions, copied, info = _run_pack_error_internal(
+        target=target,
+        cmd_label=cmd_label,
+        log_tail=log_tail,
+        max_chars=args.max_chars,
+        no_redact=args.no_redact,
+        use_osc52=args.osc52,
+    )
+    _record_metrics(target, breakers_triggered=1)
+    print(f"[STOP] 2-STRIKE CIRCUIT BREAKER TRIGGERED ({new_count}/2 consecutive failures on `{cmd}`).")
+    print(
+        f"- Wrote {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens), "
+        f"redacted {redactions} secret(s)."
+    )
+    if copied:
+        print(f"- Copied ERROR_PACKET.md to clipboard via {info}.")
+    else:
+        print(f"- Warning: clipboard copy unavailable ({info}). Paste from {out_path}.")
+    print(
+        "- STOP editing files now. Paste (Ctrl+V) into Gemini Web, copy FIX_BLUEPRINT.md, "
+        "then run `pull-fix`."
+    )
+    return 2
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    """Show local workflow ROI metrics from .bridge/metrics.json (no network)."""
+    target = Path(args.target).resolve()
+    metrics = _load_json(target / ".bridge" / "metrics.json", DEFAULT_METRICS)
+    strikes = _load_json(target / ".bridge" / "strikes.json", {"cmd": "", "count": 0})
+    est_turns_saved = (
+        int(metrics.get("breakers_triggered", 0)) * 6
+        + int(metrics.get("briefs_pulled", 0)) * 3
+    )
+
+    if getattr(args, "json", False):
+        payload = {
+            **metrics,
+            "active_strike_count": int(strikes.get("count", 0)),
+            "estimated_turns_saved": est_turns_saved,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    print(f"gemini-agy-looper stats ({target.name}):")
+    print(f"- Context packs created:      {metrics['context_packs']}")
+    print(f"- Briefs pulled:              {metrics['briefs_pulled']}")
+    print(f"- Fixes pulled:               {metrics['fixes_pulled']}")
+    print(
+        f"- Verifications passed/fail:  "
+        f"{metrics['verifications_passed']} / {metrics['verifications_failed']}"
+    )
+    print(f"- 2-Strike breakers fired:    {metrics['breakers_triggered']}")
+    print(f"- Secrets redacted:           {metrics['secrets_redacted']}")
+    print(f"- Active strike counter:      {int(strikes.get('count', 0))}/2")
+    print(f"- Est. wasted turns avoided:  ~{est_turns_saved} turns")
+    return 0
+
+
+def cmd_skill(args: argparse.Namespace) -> int:
+    """Copy or print the bundled Gemini Web agy-architect SKILL.md instructions."""
+    skill_path = ASSETS_ROOT / "gemini" / "SKILL.md"
+    if not skill_path.is_file():
+        print(f"Error: bundled Gemini skill not found: {skill_path}", file=sys.stderr)
+        return 1
+    content = _read_text_smart(skill_path)
+
+    if getattr(args, "print", False):
+        print(content)
+        return 0
+
+    copied, info = copy_to_clipboard(content, use_osc52=getattr(args, "osc52", False))
+    if copied:
+        print(
+            f"Copied Gemini Architect SKILL.md ({len(content)} chars) to clipboard via {info}. "
+            "Paste into gemini.google.com -> Customize -> Skills (or Custom Gem)."
+        )
+    else:
+        print(f"Warning: clipboard copy unavailable ({info}). Skill contents follow:\n")
+        print(content)
+    return 0
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
@@ -1056,6 +1481,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_CONTEXT_CHARS,
         help=f"Strict maximum character count (default: {DEFAULT_MAX_CONTEXT_CHARS}).",
     )
+    p_ctx.add_argument(
+        "--skeleton",
+        action="store_true",
+        help="Compress source files into AST/regex signatures (classes, functions, routes).",
+    )
     p_ctx.add_argument("--out", help="Optional path to also write the context packet.")
     p_ctx.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")
     p_ctx.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
@@ -1101,6 +1531,47 @@ def build_parser() -> argparse.ArgumentParser:
     p_fix.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
     p_fix.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_fix.set_defaults(func=cmd_pull_fix)
+
+    p_ver = subparsers.add_parser(
+        "verify",
+        help="Run Verification Command with mechanical 2-Strike Circuit Breaker and drift check.",
+    )
+    p_ver.add_argument("--cmd", help="Override command instead of reading from brief/blueprint.")
+    p_ver.add_argument(
+        "--source",
+        choices=("auto", "brief", "fix"),
+        default="auto",
+        help="Contract file to read Verification Command from (default: auto).",
+    )
+    p_ver.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_CMD_TIMEOUT,
+        help=f"Timeout in seconds (default: {DEFAULT_CMD_TIMEOUT}).",
+    )
+    p_ver.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_ERROR_CHARS,
+        help=f"Max chars for auto-generated ERROR_PACKET.md (default: {DEFAULT_MAX_ERROR_CHARS}).",
+    )
+    p_ver.add_argument("--no-redact", action="store_true", help="Disable secret redaction on Strike 2.")
+    p_ver.add_argument("--osc52", action="store_true", help="Force OSC 52 on Strike 2.")
+    p_ver.add_argument("--reset", action="store_true", help="Reset the consecutive strike counter.")
+    p_ver.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_ver.set_defaults(func=cmd_verify)
+
+    p_stats = subparsers.add_parser("stats", help="Show local bridge metrics and estimated turns saved.")
+    p_stats.add_argument("--json", action="store_true", help="Output metrics as JSON.")
+    p_stats.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_stats.set_defaults(func=cmd_stats)
+
+    p_skill = subparsers.add_parser(
+        "skill", help="Copy or print Gemini Web agy-architect SKILL.md for easy import."
+    )
+    p_skill.add_argument("--print", action="store_true", help="Print SKILL.md to stdout instead of copying.")
+    p_skill.add_argument("--osc52", action="store_true", help="Force OSC 52 clipboard sequence.")
+    p_skill.set_defaults(func=cmd_skill)
 
     p_doc = subparsers.add_parser("doctor", help="Check Python, clipboard, git, and .bridge/ readiness.")
     p_doc.add_argument("--target", default=".", help="Target repository directory (default: .)")

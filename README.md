@@ -18,9 +18,10 @@ Follow this exact loop when building or debugging a project. Total setup takes u
 1. **Install & initialize via 1 prompt inside AGY** (open your project folder in Antigravity, Claude Code, or Cursor and paste this):
    > *"Install `https://github.com/adamfadhlurahman/gemini-agy-looper.git` globally (use `pipx` or `uv` if available, otherwise run `pip install --no-deps git+https://github.com/adamfadhlurahman/gemini-agy-looper.git` or clone into `~/.tools/gemini-agy-looper` — never inside this project folder) and initialize it in this project."*
    *(Prefer manual CLI commands? See [docs/CLI.md](docs/CLI.md). Initialization creates `.bridge/run.py` locally, so AGY never gets `command not found` even without `pipx`.)*
-2. **Load the Architect Skill in Gemini Web**:
-   - Open [gemini.google.com](https://gemini.google.com) -> **Customize -> Skills**, and import/create `agy-architect` using [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md).
-   - **No Skills menu on your account?** Create a **Custom Gem** (or open a fresh Gemini chat) and paste the contents of [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) as instructions.
+2. **Load the Architect Skill in Gemini Web** *(even faster via CLI)*:
+   - Run `agy-looper skill` (or tell AGY *"Copy the Gemini architect skill to my clipboard"*) to put `SKILL.md` straight on your clipboard.
+   - Open [gemini.google.com](https://gemini.google.com) -> **Customize -> Skills** and import/paste `agy-architect` (using [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md)).
+   - **No Skills menu on your account?** Create a **Custom Gem** (or open a fresh Gemini chat) and paste it as instructions.
 
 ---
 
@@ -44,15 +45,15 @@ Follow this exact loop when building or debugging a project. Total setup takes u
    - Unwraps the clipboard brief into `.bridge/EXECUTION_BRIEF.md`.
    - Reads and edits **only** the target files listed in the brief (skipping exploratory repo scans).
    - Updates `.bridge/STATE.md` (`<= 40` lines) while leaving `GEMINI.md` / `CLAUDE.md` untouched to preserve prompt KV cache.
-   - Runs the brief's verification command.
+   - Runs **`agy-looper verify`**, which executes `## Verification Command`, checks for unplanned file edits outside `## Target Files`, and enforces the 2-Strike Circuit Breaker mechanically.
 4. **If tests pass:** You're done! For tiny follow-up tweaks (*"make the button blue"*, *"fix typo"*), stay directly in **AGY (Fast Lane)**—no need to go back to Gemini Web.
 
 ---
 
 ### Step 3: 2-Strike Escalation -> Back to Gemini Web (Fix Phase)
 
-1. **If verification fails 2 times in a row**, AGY hits the **2-Strike Circuit Breaker** and stops automatically instead of wasting 8–15 turns guessing in the terminal.
-2. AGY saves the test log to `.bridge/last_run.log` and runs `pack-error`, which:
+1. **If verification fails 2 times in a row**, **`agy-looper verify` mechanically stops the loop** (exit code `2`) instead of letting the agent waste 8–15 turns guessing.
+2. It saves UTF-8 output to `.bridge/last_run.log` and automatically triggers `pack-error`, which:
    - Captures the last 60 lines of the failure log + `git status -s` + `git diff HEAD` (staged & unstaged) + untracked file excerpts + `.bridge/STATE.md`.
    - Hard-excludes `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and masks API keys/tokens before copying to your clipboard (`<= 6,000` chars).
 3. AGY tells you to paste (`Ctrl+V`) into **Gemini Web** (`Fix mode`).
@@ -98,9 +99,11 @@ flowchart LR
 ## Complete Feature List
 
 ### Token & Turn Optimization
-- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Web) with `agy-bridge` `SKILL.md` (IDE agents) so both sides speak the exact same 4-file contract.
+- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Web, copyable via `agy-looper skill`) with `agy-bridge` `SKILL.md` (IDE agents) so both sides speak the exact same 4-file contract.
 - **Fast Lane vs. Bridge Lane**: Simple 1–2 file tweaks execute directly in AGY; complex builds and web-research tasks plan in Gemini first.
-- **2-Strike Circuit Breaker**: Caps consecutive failing verification attempts at 2 before automatically packaging a structured debug bundle.
+- **Mechanical 2-Strike Circuit Breaker (`verify`)**: Reads `## Verification Command` & `## Target Files` from the active brief/blueprint, tracks consecutive failures in `.bridge/strikes.json`, audits scope drift against `git status`, and **auto-triggers `pack-error` on Strike 2** (exit code `2`).
+- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to condense `.py`/`.ts`/`.tsx`/`.js`/`.go`/`.rs` files into classes, functions, docstrings, and routes—fitting up to 8 key/dirty files per packet while printing `~N tokens` estimates.
+- **Local ROI Metrics (`stats`)**: Tracks briefs executed, fixes applied, verifications, 2-strike breakers triggered, secrets redacted, and estimated turns saved in `.bridge/metrics.json` (100% local, zero telemetry).
 - **KV-Cache Guard**: Keeps `GEMINI.md` / `CLAUDE.md` static and enforces a `< 25`-line rule file (`.agents/rules/bridge-cache-guard.md`) so prompt caches aren't invalidated mid-session.
 - **Bounded Payloads**: `pack-context` defaults to `8,000` chars and `pack-error` to `6,000` chars so pastes stay clean and high-signal.
 
@@ -151,10 +154,11 @@ flowchart LR
 
 - *"Initialize gemini-agy-looper in this project."*
 - *"Check if gemini-agy-looper is ready."* (runs `doctor`)
-- *"Prepare project context for Gemini."* (packs repo tree + key entry files, redacted)
-- *"Execute this brief from my clipboard."* (pulls & unwraps brief, runs tests)
-- *"Apply this fix from my clipboard."* (pulls & applies root-cause patch)
+- *"Prepare project context for Gemini."* (packs repo tree + AST skeletons / key files, redacted)
+- *"Execute this brief from my clipboard."* (pulls & unwraps brief, runs `verify`)
+- *"Apply this fix from my clipboard."* (pulls & applies root-cause patch, runs `verify`)
 - *"Pack state for handoff."* (copies `STATE.md` + `git status` for a fresh chat)
+- *"Show bridge stats."* / *"Copy Gemini skill to clipboard."* (runs `stats` / `skill`)
 
 ---
 

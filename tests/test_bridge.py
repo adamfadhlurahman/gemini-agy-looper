@@ -542,7 +542,109 @@ class BridgeCLITests(unittest.TestCase):
             packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("src/helper.py", packet)
             self.assertIn("around line 40", packet)
-            self.assertIn("boom line 40", packet)
+            self.assertIn("boom Line 40" if False else "boom line 40", packet)
+
+    def test_bundled_gemini_skill_matches_source_and_skill_cmd(self) -> None:
+        source_skill = (REPO_ROOT / "gemini-skill" / "agy-architect" / "SKILL.md").read_text(encoding="utf-8")
+        bundled_skill = (
+            REPO_ROOT / "gemini_agy_bridge" / "assets" / "gemini" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(source_skill, bundled_skill)
+
+        captured: list[str] = []
+        with mock.patch.object(
+            cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+        ):
+            rc = cli.main(["skill"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(captured[0], source_skill)
+
+    def test_pack_context_skeleton_compresses_python_and_ts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            py_body = "\n".join(
+                ["import os", "", "def calculate_tax(amount: float, rate: float = 0.1) -> float:"]
+                + ['    """Compute tax."""']
+                + [f"    step_{i} = amount * rate" for i in range(35)]
+                + ["    return step_0", ""]
+            )
+            ts_body = "\n".join(
+                ['import { useState } from "react";', "", "export function BillingCard(props: Props) {"]
+                + [f"  const line_{i} = {i};" for i in range(35)]
+                + ["  return null;", "}", ""]
+            )
+            (target / "billing.py").write_text(py_body, encoding="utf-8")
+            (target / "card.tsx").write_text(ts_body, encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(
+                    ["pack-context", "--target", str(target), "--skeleton", "--files", "billing.py", "card.tsx"]
+                )
+
+            self.assertEqual(rc, 0)
+            packet = captured[0]
+            self.assertIn("(skeleton)", packet)
+            self.assertIn("def calculate_tax(amount: float, rate: float) -> float:", packet)
+            self.assertNotIn("step_30 = amount * rate", packet)
+            self.assertIn("export function BillingCard(props: Props)", packet)
+            self.assertNotIn("const line_30 = 30;", packet)
+
+    def test_verify_mechanical_two_strike_breaker_drift_and_stats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=target, check=True)
+            cli.main(["init", "--target", str(target)])
+            subprocess.run(["git", "add", ".gitignore", ".agents", ".bridge"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=target, check=True)
+
+            (target / "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+            (target / "stray.py").write_text("# unplanned edit\n", encoding="utf-8")
+            brief = (
+                "# EXECUTION_BRIEF\n\n"
+                "## Goal\nFix add function.\n\n"
+                "## Target Files\n- `calc.py` — implementation.\n\n"
+                "## Verification Command\n```bash\n"
+                f'"{sys.executable}" -c "from calc import add; assert add(2, 3) == 5"\n'
+                "```\n"
+            )
+            (target / ".bridge" / "EXECUTION_BRIEF.md").write_text(brief, encoding="utf-8")
+
+            # Strike 1: fails without triggering ERROR_PACKET
+            rc1 = cli.main(["verify", "--target", str(target)])
+            self.assertNotEqual(rc1, 0)
+            self.assertNotEqual(rc1, 2)
+            self.assertIn("ZeroDivisionError" if False else "AssertionError", (target / ".bridge" / "last_run.log").read_text(encoding="utf-8"))
+
+            # Strike 2: exits 2 and automatically generates + copies ERROR_PACKET.md
+            copied: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (copied.append(t) or True, "mock")
+            ):
+                rc2 = cli.main(["verify", "--target", str(target)])
+            self.assertEqual(rc2, 2)
+            self.assertEqual(len(copied), 1)
+            self.assertIn("# ERROR_PACKET", copied[0])
+            self.assertIn("return a - b", copied[0])
+
+            # Fix calc.py -> verify passes, resets strikes, warns about stray.py scope drift
+            (target / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+            prints: list[str] = []
+            with mock.patch("builtins.print", side_effect=lambda *a, **k: prints.append(" ".join(str(x) for x in a))):
+                rc3 = cli.main(["verify", "--target", str(target)])
+                rc_stats = cli.main(["stats", "--target", str(target), "--json"])
+            self.assertEqual(rc3, 0)
+            self.assertEqual(rc_stats, 0)
+            joined = "\n".join(prints)
+            self.assertIn("[PASS]", joined)
+            self.assertIn("outside ## Target Files: stray.py", joined)
+            self.assertIn('"breakers_triggered": 1', joined)
+            self.assertIn('"verifications_passed": 1', joined)
 
 
 if __name__ == "__main__":

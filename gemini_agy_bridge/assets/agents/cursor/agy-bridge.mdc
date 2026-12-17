@@ -6,6 +6,6 @@ alwaysApply: false
 # `.bridge/` Bridge Contract
 
 - **Fast Lane**: Execute simple, clear 1-file edits directly without requiring a Gemini brief.
-- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --files <2-3 entry files>`, `pull-brief`, or `pull-fix` when requested in natural language.
+- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton`, `pull-brief`, `pull-fix`, or `verify` when requested in natural language.
 - **Scoped Reads**: Read `.bridge/EXECUTION_BRIEF.md` (or `.bridge/FIX_BLUEPRINT.md`) and `.bridge/STATE.md` plus named target files only. Keep `AGENTS.md` / `.cursorrules` static; track progress in `.bridge/STATE.md` (<= 40 lines).
-- **2-Strike Circuit Breaker**: After 2 consecutive failures on the same issue, stop editing immediately, save output to `.bridge/last_run.log`, run `agy-looper pack-error --log .bridge/last_run.log --cmd "<failing_cmd>"` (or `python .bridge/run.py ...`), and tell the user the error packet is on their clipboard for Gemini Web.
+- **2-Strike Circuit Breaker**: Run `agy-looper verify` to enforce the 2-Strike Circuit Breaker automatically (exits `2` and copies `ERROR_PACKET.md` on the 2nd consecutive failure; stop editing immediately and hand off to Gemini Web).

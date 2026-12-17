@@ -7,11 +7,14 @@ Power users and IDE agents can invoke `agy-looper` directly (or via `python .bri
 | Command | Options | Description |
 | :--- | :--- | :--- |
 | `init` | `--target PATH`, `--agent agy,claude,cursor,codex\|all`, `--force` | Install IDE agent files, `.bridge/` templates, `.bridge/run.py` launcher, and `.gitignore` entries |
-| `pack-context` | `--files F ...`, `--max-chars 8000`, `--out PATH`, `--no-redact`, `--osc52`, `--target PATH` | Collect gitignore-aware file tree, `STATE.md`, and entry/selected files (redacted) |
-| `pack-error` | `--log FILE`, `--cmd CMD`, `--timeout 60`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Collect failed log/command output (60 lines), `git status`, `git diff` (staged + unstaged), untracked excerpts, and `STATE.md` |
+| `pack-context` | `--files F ...`, `--skeleton`, `--max-chars 8000`, `--out PATH`, `--no-redact`, `--osc52`, `--target PATH` | Collect gitignore-aware file tree, `STATE.md`, and active/entry files (with AST/regex skeletons, redacted) |
+| `pack-error` | `--log FILE`, `--cmd CMD`, `--timeout 60`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Collect failed log/command output (UTF-8/UTF-16 safe, 60 lines), `git status`, `git diff`, untracked & traceback-referenced files |
 | `pack-state` | `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/STATE.md` and `git status -s` summary to clipboard |
-| `pull-brief` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged or plain), validate brief headings, and write `.bridge/EXECUTION_BRIEF.md` |
-| `pull-fix` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged or plain), validate blueprint headings, and write `.bridge/FIX_BLUEPRINT.md` |
+| `pull-brief` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged, 4-backtick, or plain), validate brief headings, and write `.bridge/EXECUTION_BRIEF.md` |
+| `pull-fix` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged, 4-backtick, or plain), validate blueprint headings, and write `.bridge/FIX_BLUEPRINT.md` |
+| `verify` | `--cmd CMD`, `--source auto\|brief\|fix`, `--timeout 60`, `--reset`, `--target PATH` | Run verification command, audit `## Target Files` drift, track consecutive strikes, and auto-trigger `pack-error` on Strike 2 (exit `2`) |
+| `stats` | `--json`, `--target PATH` | Show local ROI metrics from `.bridge/metrics.json` (briefs, breakers, secrets redacted, est. turns saved) |
+| `skill` | `--print`, `--osc52` | Copy (or print) bundled Gemini Web `agy-architect` `SKILL.md` to clipboard |
 | `doctor` | `--target PATH` | Check Python version, global/local CLI, clipboard tool, git status, and `.bridge/` health |
 
 ## Manual Installation Options

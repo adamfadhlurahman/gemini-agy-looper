@@ -31,4 +31,5 @@ gemini_agy_bridge = [
     "assets/agents/claude/*.md",
     "assets/agents/cursor/*.mdc",
     "assets/agents/codex/*.md",
+    "assets/gemini/*.md",
 ]
