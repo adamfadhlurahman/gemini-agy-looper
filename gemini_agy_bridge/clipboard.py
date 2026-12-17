@@ -4,8 +4,23 @@ from __future__ import annotations
 
 import base64
 import os
+import shutil
 import subprocess
 import sys
+
+
+def detect_clipboard_tool() -> str | None:
+    """Detect available native clipboard command without modifying the clipboard."""
+    if sys.platform.startswith("win") or os.name == "nt":
+        candidates = ("powershell", "clip")
+    elif sys.platform == "darwin":
+        candidates = ("pbcopy",)
+    else:
+        candidates = ("wl-copy", "xclip", "xsel")
+    for tool in candidates:
+        if shutil.which(tool):
+            return tool
+    return None
 
 
 def encode_osc52(text: str, in_tmux: bool = False) -> str:

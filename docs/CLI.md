@@ -12,6 +12,7 @@ Power users and IDE agents can invoke `agy-looper` directly (or via `python .bri
 | `pack-state` | `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/STATE.md` and `git status -s` summary to clipboard |
 | `pull-brief` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged or plain), validate brief headings, and write `.bridge/EXECUTION_BRIEF.md` |
 | `pull-fix` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged or plain), validate blueprint headings, and write `.bridge/FIX_BLUEPRINT.md` |
+| `doctor` | `--target PATH` | Check Python version, global/local CLI, clipboard tool, git status, and `.bridge/` health |
 
 ## Manual Installation Options
 
@@ -31,7 +32,7 @@ Note that `init` writes `.bridge/run.py` into every initialized project, so `pyt
 
 ## Security & Secret Redaction
 
-Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/ERROR_PACKET.md` or copies to your clipboard, the tool hard-excludes sensitive files (`.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, SSH keys) from context/untracked excerpts and automatically masks:
+Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/ERROR_PACKET.md` or copies to your clipboard, the tool hard-excludes sensitive files (`.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, SSH keys) from context/untracked excerpts and tracked diff hunks, and automatically masks:
 - Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe-style keys (`sk-...`), and AWS access keys (`AKIA...` / `ASIA...`)
 - PEM private key blocks (`-----BEGIN ... PRIVATE KEY-----`)
 - `Authorization: Bearer ...` / `Basic ...` headers

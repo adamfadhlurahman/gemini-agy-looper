@@ -11,8 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .clipboard import copy_to_clipboard, read_from_clipboard
-from .redactor import is_sensitive_path, redact_secrets
+from .clipboard import copy_to_clipboard, detect_clipboard_tool, read_from_clipboard
+from .redactor import filter_sensitive_diff, is_sensitive_path, redact_secrets
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 ASSETS_ROOT = PACKAGE_ROOT / "assets"
@@ -557,10 +557,11 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
     if not args.no_redact:
         cmd_label, n0 = redact_secrets(cmd_label)
         log_tail, n1 = redact_secrets(log_tail)
+        diff_body, omitted_diffs = filter_sensitive_diff(diff_body)
         diff_body, n2 = redact_secrets(diff_body)
         untracked_body, n3 = redact_secrets(untracked_body)
         state_body, n4 = redact_secrets(state_body)
-        redactions = n0 + n1 + n2 + n3 + n4
+        redactions = n0 + n1 + n2 + n3 + n4 + omitted_diffs
 
     packet = _format_error_packet(
         cmd_label=cmd_label,
@@ -825,6 +826,56 @@ def cmd_pull_fix(args: argparse.Namespace) -> int:
     return _pull_to_bridge(args, "FIX_BLUEPRINT.md", FIX_MARKERS, "FIX_BLUEPRINT")
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Run read-only environment & .bridge/ health diagnostics."""
+    target = Path(args.target).resolve()
+    py_ok = sys.version_info >= (3, 10)
+    print(f"[{'OK' if py_ok else 'WARN'}] Python: {sys.version.split()[0]} (requires >= 3.10)")
+
+    global_bin = shutil.which("agy-looper")
+    print(f"[{'OK' if global_bin else 'INFO'}] Global `agy-looper`: {global_bin or 'not on PATH (use .bridge/run.py)'}")
+
+    clip_tool = detect_clipboard_tool()
+    print(f"[{'OK' if clip_tool else 'INFO'}] Clipboard tool: {clip_tool or 'none (use --osc52 or --file)'}")
+
+    if _is_git_repo(target):
+        print(f"[OK] Git repository: {target}")
+    else:
+        print(f"[INFO] Git repository: not initialized in {target} (optional; diffs omitted)")
+
+    bridge_dir = target / ".bridge"
+    missing_bridge = [
+        name for name in (*BRIDGE_TEMPLATE_FILES, "run.py") if not (bridge_dir / name).is_file()
+    ]
+    if not missing_bridge:
+        print("[OK] .bridge/ contract + local runner (.bridge/run.py): ready")
+    else:
+        print(f"[WARN] .bridge/ missing: {', '.join(missing_bridge)} (run `init`)")
+
+    detected_agents: list[str] = []
+    for agent_name, pairs in AGENT_FILE_MAP.items():
+        if all((target / dst_rel).is_file() for _, dst_rel in pairs):
+            detected_agents.append(agent_name)
+    print(
+        f"[{'OK' if detected_agents else 'WARN'}] IDE agent profiles: "
+        f"{', '.join(detected_agents) if detected_agents else 'none installed (run `init`)'}"
+    )
+
+    gitignore_path = target / ".gitignore"
+    missing_ignores: list[str] = []
+    if gitignore_path.exists():
+        lines = {line.strip() for line in gitignore_path.read_text(encoding="utf-8", errors="replace").splitlines()}
+        missing_ignores = [e for e in BRIDGE_GITIGNORE_ENTRIES if e not in lines]
+    else:
+        missing_ignores = list(BRIDGE_GITIGNORE_ENTRIES)
+    if not missing_ignores:
+        print("[OK] .gitignore bridge exclusions: complete")
+    else:
+        print(f"[WARN] .gitignore missing: {', '.join(missing_ignores)}")
+
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -896,6 +947,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_fix.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
     p_fix.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_fix.set_defaults(func=cmd_pull_fix)
+
+    p_doc = subparsers.add_parser("doctor", help="Check Python, clipboard, git, and .bridge/ readiness.")
+    p_doc.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_doc.set_defaults(func=cmd_doctor)
 
     return parser
 

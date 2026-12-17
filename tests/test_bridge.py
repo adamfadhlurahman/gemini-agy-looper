@@ -221,6 +221,46 @@ class BridgeCLITests(unittest.TestCase):
             self.assertNotIn("MIDTRANS_SERVER_KEY", packet)
             self.assertNotIn("topsecret", packet)
 
+    def test_pack_error_omits_staged_env_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=target, check=True)
+
+            (target / ".env").write_text("CUSTOM_WEBHOOK=https://hooks.example.com/111\n", encoding="utf-8")
+            (target / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".env", "app.py"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=target, check=True)
+
+            # Modify & stage both .env and app.py
+            (target / ".env").write_text("CUSTOM_WEBHOOK=https://hooks.example.com/222-secret\n", encoding="utf-8")
+            (target / "app.py").write_text("def run():\n    return 2\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".env", "app.py"], cwd=target, check=True)
+
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                rc = cli.main(["pack-error", "--target", str(target), "--cmd", "pytest"])
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("[OMITTED: sensitive file diff]", packet)
+            self.assertNotIn("222-secret", packet)
+            self.assertIn("return 2", packet)
+
+    def test_doctor_reports_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target), "--agent", "agy"])
+            buf = []
+            with mock.patch("builtins.print", side_effect=lambda *a, **k: buf.append(" ".join(str(x) for x in a))):
+                rc = cli.main(["doctor", "--target", str(target)])
+            self.assertEqual(rc, 0)
+            out = "\n".join(buf)
+            self.assertIn("[OK] Python:", out)
+            self.assertIn("[OK] .bridge/ contract + local runner", out)
+            self.assertIn("[OK] IDE agent profiles: agy", out)
+            self.assertIn("[OK] .gitignore bridge exclusions: complete", out)
+
     def test_pack_error_captures_staged_and_untracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)

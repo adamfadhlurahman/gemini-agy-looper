@@ -3,9 +3,9 @@
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. Let **Gemini Web** do the planning and root-cause debugging while **AGY** executes focused edits over a 4-file `.bridge/` contract.
 
 - **Zero-terminal setup**: Paste 1 sentence into AGY to install and initialize everything—no `pipx`, `uv`, or terminal skills required.
-- **55–72% typical AGY turn/quota reduction** on multi-file features and stubborn bugs (offloaded planning + 2-Strike Circuit Breaker + static `GEMINI.md` KV-cache protection).
+- **Concrete turn reduction**: Replaces 3–5 exploratory repo-scan turns with 1 scoped brief, and caps stubborn terminal failures at 2 attempts instead of 8–15 turn debug loops.
 - **Fast Lane for small tweaks**: Keep simple edits inside AGY; only escalate to Gemini when planning big work or after 2 consecutive failures.
-- **Secret-redacted & zero-dependency**: Masks API keys/tokens automatically and runs on Python 3.10+ stdlib only.
+- **Secret-redacted & zero-dependency**: Hard-excludes `.env`/keys/credentials, masks leaked tokens in logs/diffs, and runs on Python 3.10+ stdlib only.
 
 ---
 
@@ -66,9 +66,21 @@ flowchart LR
 
 ---
 
+## How It Compares
+
+| Approach | Extra API Keys / MCP Bloat? | 2-Strike Loop Breaker? | Secret Redaction? | Works via Web Subscription? |
+| :--- | :--- | :--- | :--- | :--- |
+| **`gemini-agy-looper`** | **No** (Python stdlib + `.bridge/`) | **Yes** (auto `pack-error`) | **Yes** (`.env` excluded + regex) | **Yes** (Gemini Skills / Gem / Chat) |
+| **MCP Cloud Bridges** | Requires MCP server + API key / tunnel | Usually no | Varies | Often API-only |
+| **Repo Packers (`repomix`)** | No | No | Basic / optional | Context packing only (no brief/fix loop) |
+| **Raw Copy-Paste** | No | No (easy to loop 10+ turns) | No (easy to leak `.env`/logs) | Yes, with manual formatting |
+
+---
+
 ## Natural-Language Commands You Can Say in AGY
 
 - *"Initialize gemini-agy-looper in this project."*
+- *"Check if gemini-agy-looper is ready."* (runs `doctor`)
 - *"Prepare project context for Gemini."* (packs repo tree + key entry files, redacted)
 - *"Execute this brief from my clipboard."* (pulls & unwraps brief, runs tests)
 - *"Apply this fix from my clipboard."* (pulls & applies root-cause patch)

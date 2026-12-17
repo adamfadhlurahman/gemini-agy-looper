@@ -130,3 +130,49 @@ def redact_secrets(text: str) -> tuple[str, int]:
 
     out = _ENV_ASSIGN_RE.sub(_replace_env, out)
     return out, count
+
+
+_DIFF_HEADER_RE = re.compile(r'^diff --git (?:"a/(.+?)"|a/(\S+)) (?:"b/(.+?)"|b/(\S+))$')
+
+
+def filter_sensitive_diff(diff_text: str) -> tuple[str, int]:
+    """Omit diff hunks touching sensitive paths (.env, *.key, *.pem, *credentials*)."""
+    if not diff_text or not diff_text.startswith("diff --git "):
+        # Handle diff_text where leading blank lines or non-git text appears
+        if "diff --git " not in diff_text:
+            return diff_text, 0
+
+    lines = diff_text.splitlines(keepends=True)
+    kept_chunks: list[str] = []
+    cur_lines: list[str] = []
+    cur_sensitive = False
+    cur_header = ""
+    omitted_count = 0
+
+    def _flush() -> None:
+        nonlocal omitted_count
+        if not cur_lines:
+            return
+        if cur_sensitive:
+            omitted_count += 1
+            kept_chunks.append(f"{cur_header.rstrip()}\n[OMITTED: sensitive file diff]\n")
+        else:
+            kept_chunks.append("".join(cur_lines))
+
+    for line in lines:
+        if line.startswith("diff --git "):
+            _flush()
+            cur_lines = [line]
+            cur_header = line
+            m = _DIFF_HEADER_RE.match(line.rstrip("\r\n"))
+            if m:
+                path_a = m.group(1) or m.group(2) or ""
+                path_b = m.group(3) or m.group(4) or ""
+                cur_sensitive = is_sensitive_path(path_a) or is_sensitive_path(path_b)
+            else:
+                cur_sensitive = False
+        else:
+            cur_lines.append(line)
+
+    _flush()
+    return "".join(kept_chunks).rstrip(), omitted_count
