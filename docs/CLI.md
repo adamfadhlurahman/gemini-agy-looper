@@ -9,7 +9,7 @@ Power users and IDE agents can invoke `agy-looper` directly (or via `python .bri
 | `init` | `--target PATH`, `--agent agy,claude,cursor,codex\|all`, `--force` | Install IDE agent files, `.bridge/` templates, `.bridge/run.py` launcher, and `.gitignore` entries |
 | `pack-context` | `--files F ...`, `--skeleton`, `--max-chars 8000`, `--out PATH`, `--no-redact`, `--osc52`, `--target PATH` | Collect gitignore-aware file tree, `STATE.md`, and active/entry files (with AST/regex skeletons, redacted) |
 | `pack-error` | `--log FILE`, `--cmd CMD`, `--timeout 60`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Collect failed log/command output (UTF-8/UTF-16 safe, 60 lines), `git status`, `git diff`, untracked & traceback-referenced files |
-| `pack-state` | `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/STATE.md` and `git status -s` summary to clipboard |
+| `pack-state` | `--review`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/STATE.md` + `git status -s` (with `--review`, adds diff stat and changed-file skeletons for Gemini Web revisions) |
 | `pull-brief` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged, 4-backtick, or plain), validate brief headings, and write `.bridge/EXECUTION_BRIEF.md` |
 | `pull-fix` | `--file PATH`, `--raw`, `--force`, `--target PATH` | Unwrap markdown fences (tagged, 4-backtick, or plain), validate blueprint headings, and write `.bridge/FIX_BLUEPRINT.md` |
 | `verify` | `--cmd CMD`, `--source auto\|brief\|fix`, `--timeout 60`, `--reset`, `--target PATH` | Run verification command, audit `## Target Files` drift, track consecutive strikes, and auto-trigger `pack-error` on Strike 2 (exit `2`) |

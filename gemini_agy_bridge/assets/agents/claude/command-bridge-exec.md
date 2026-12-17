@@ -4,4 +4,4 @@ Pull (if on clipboard) and execute `.bridge/EXECUTION_BRIEF.md` cleanly:
 2. Read only `.bridge/EXECUTION_BRIEF.md`, `.bridge/STATE.md`, and the named `## Target Files`.
 3. Implement and run `agy-looper verify` (fallback `python .bridge/run.py verify`), which captures UTF-8 logs and automatically triggers the **2-Strike Circuit Breaker** (`ERROR_PACKET.md` + clipboard) after 2 consecutive failures.
 4. On exit code `2` (2-Strike), STOP editing and tell the user `.bridge/ERROR_PACKET.md` is on their clipboard for Gemini Web.
-5. On success, update `.bridge/STATE.md` (<= 40 lines).
+5. On success, update `.bridge/STATE.md` (<= 40 lines) and end by offering Fast Lane tweaks here vs. running `pack-state --review` to consult Gemini Web.

@@ -1066,27 +1066,97 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
 
 
 def cmd_pack_state(args: argparse.Namespace) -> int:
-    """Combine .bridge/STATE.md and git status -s and copy to clipboard."""
+    """Combine .bridge/STATE.md and git status -s (plus diff/skeletons with --review)."""
     target = Path(args.target).resolve()
     state_path = target / ".bridge" / "STATE.md"
     if state_path.exists():
-        state_text = state_path.read_text(encoding="utf-8", errors="replace").strip() or "(empty STATE.md)"
+        state_text = _read_text_smart(state_path).strip() or "(empty STATE.md)"
     else:
         state_text = "(no .bridge/STATE.md found)"
 
+    is_review = bool(getattr(args, "review", False))
+    max_chars = max(500, int(getattr(args, "max_chars", DEFAULT_MAX_ERROR_CHARS)))
+
+    changed_files: list[Path] = []
+    diff_stat_text = ""
     if _is_git_repo(target):
         ok_status, status_out = _run_git(target, ["status", "-s"])
         git_status = status_out or "(clean)" if ok_status else f"(git unavailable: {status_out})"
+        if is_review:
+            ok_head, _ = _run_git(target, ["rev-parse", "--verify", "HEAD"])
+            stat_args = ["diff", "--stat", "HEAD"] if ok_head else ["diff", "--cached", "--stat"]
+            ok_stat, stat_out = _run_git(target, stat_args)
+            if ok_stat and stat_out:
+                diff_stat_text = stat_out
+            ok_porcelain, porcelain_out = _run_git(target, ["status", "--porcelain"])
+            if ok_porcelain and porcelain_out:
+                seen_p: set[Path] = set()
+                for line in porcelain_out.splitlines():
+                    if len(line) < 4:
+                        continue
+                    rel_part = line[3:].strip().strip('"')
+                    if " -> " in rel_part:
+                        rel_part = rel_part.split(" -> ", 1)[1].strip('"')
+                    rel_norm = rel_part.replace("\\", "/").removeprefix("./").rstrip("/")
+                    top_dir = rel_norm.split("/", 1)[0]
+                    if top_dir in IGNORED_DIRS or is_sensitive_path(rel_norm):
+                        continue
+                    candidate = target / rel_norm
+                    if candidate.is_file() and candidate.resolve() not in seen_p:
+                        seen_p.add(candidate.resolve())
+                        changed_files.append(candidate)
     else:
         git_status = "(not a git repository)"
+        if is_review:
+            for entry in ENTRY_POINT_CANDIDATES:
+                candidate = target / entry
+                if candidate.is_file() and not is_sensitive_path(entry):
+                    changed_files.append(candidate)
+                if len(changed_files) >= 4:
+                    break
 
-    summary = (
-        "# BRIDGE_STATE_HANDOFF\n\n"
-        "## STATE.md\n"
-        f"{state_text}\n\n"
-        "## Git Status\n"
-        f"```text\n{git_status}\n```\n"
-    )
+    if is_review:
+        blocks: list[str] = []
+        budget = max(800, max_chars // 2)
+        for path in changed_files[:5]:
+            if budget <= 150:
+                break
+            try:
+                rel = path.resolve().relative_to(target).as_posix()
+            except ValueError:
+                rel = path.name
+            raw = _read_text_smart(path).strip()
+            if not raw:
+                continue
+            condensed, was_condensed = extract_skeleton(path, raw)
+            label = f"### `{rel}` (skeleton)" if was_condensed else f"### `{rel}`"
+            excerpt = _truncate_text(condensed, min(budget, 900))
+            block = f"{label}\n```text\n{excerpt}\n```"
+            blocks.append(block)
+            budget -= len(block)
+
+        changed_section = "\n\n".join(blocks) if blocks else "(no changed source files detected)"
+        diff_section = (
+            f"\n## Diff Stat\n```text\n{diff_stat_text}\n```\n" if diff_stat_text else ""
+        )
+        summary = (
+            "# BRIDGE_REVIEW_PACKET\n\n"
+            "## STATE.md\n"
+            f"{state_text}\n\n"
+            "## Git Status\n"
+            f"```text\n{git_status}\n```\n"
+            f"{diff_section}\n"
+            f"## Changed / Key Files\n{changed_section}\n"
+        )
+        summary = _truncate_text(summary, max_chars)
+    else:
+        summary = (
+            "# BRIDGE_STATE_HANDOFF\n\n"
+            "## STATE.md\n"
+            f"{state_text}\n\n"
+            "## Git Status\n"
+            f"```text\n{git_status}\n```\n"
+        )
 
     redactions = 0
     if not args.no_redact:
@@ -1296,6 +1366,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
         _record_metrics(target, verifications_passed=1)
         source_label = f" ({contract_kind})" if contract_path else ""
         print(f"[PASS]{source_label} `{cmd}` passed. Strike counter reset (0/2).")
+        print(
+            'Next: Update .bridge/STATE.md, then ask the user if they want minor tweaks here '
+            '(Fast Lane) or to consult/revise via Gemini Web ("siapkan review untuk Gemini").'
+        )
 
         if planned_targets and _is_git_repo(target):
             ok_st, status_out = _run_git(target, ["status", "--porcelain"])
@@ -1547,6 +1621,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_err.set_defaults(func=cmd_pack_error)
 
     p_state = subparsers.add_parser("pack-state", help="Copy .bridge/STATE.md + git status -s to clipboard.")
+    p_state.add_argument(
+        "--review",
+        action="store_true",
+        help="Include diff stat and changed-file skeletons for Gemini Web review/revision.",
+    )
+    p_state.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_ERROR_CHARS,
+        help=f"Strict max chars when --review is used (default: {DEFAULT_MAX_ERROR_CHARS}).",
+    )
     p_state.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")
     p_state.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
     p_state.add_argument("--target", default=".", help="Target repository directory (default: .)")

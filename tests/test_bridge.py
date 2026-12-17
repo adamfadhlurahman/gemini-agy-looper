@@ -433,6 +433,39 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("Step 1 done", captured[0])
             self.assertIn("M app.py", captured[0])
 
+    def test_pack_state_review_includes_diff_stat_and_redacts_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=target, check=True)
+            cli.main(["init", "--target", str(target)])
+            (target / "ui.py").write_text("def render_header():\n    return 'v1'\n", encoding="utf-8")
+            subprocess.run(["git", "add", "ui.py", ".gitignore"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=target, check=True)
+
+            (target / ".bridge" / "STATE.md").write_text("# STATE\n- Built header\n", encoding="utf-8")
+            (target / "ui.py").write_text(
+                "API_KEY=supersecretvalue123\ndef render_header():\n    return 'v2'\n",
+                encoding="utf-8",
+            )
+            (target / ".env").write_text("SERVER_KEY=never_show_me\n", encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(["pack-state", "--target", str(target), "--review"])
+
+            self.assertEqual(rc, 0)
+            packet = captured[0]
+            self.assertIn("# BRIDGE_REVIEW_PACKET", packet)
+            self.assertIn("Built header", packet)
+            self.assertIn("## Diff Stat", packet)
+            self.assertIn("ui.py", packet)
+            self.assertNotIn("supersecretvalue123", packet)
+            self.assertNotIn("never_show_me", packet)
+
     def test_pull_unwraps_tagged_plain_and_nested_fences(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)

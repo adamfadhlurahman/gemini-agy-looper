@@ -5,4 +5,4 @@ description: Pull and apply .bridge/FIX_BLUEPRINT.md root-cause patches, verify,
 
 # Bridge Fix
 
-Follow the `agy-bridge` skill's **Apply fix** SOP: pull via `agy-looper pull-fix` (fallback `python .bridge/run.py pull-fix`), patch only the listed target files, run `agy-looper verify`, and update `.bridge/STATE.md` (<= 40 lines).
+Follow the `agy-bridge` skill's **Apply fix** SOP: pull via `agy-looper pull-fix` (fallback `python .bridge/run.py pull-fix`), patch only the listed target files, run `agy-looper verify`, update `.bridge/STATE.md` (<= 40 lines), and close by offering Fast Lane tweaks here vs. `"siapkan review untuk Gemini"` (`pack-state --review`).

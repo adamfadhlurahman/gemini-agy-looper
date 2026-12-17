@@ -34,6 +34,11 @@ Activate automatically whenever the user pastes `# ERROR_PACKET` (triggered by t
 - Right after the block, add one short line:
   `Next: Click Copy on the block above, switch back to your IDE agent, and say: "Apply this fix from my clipboard."`
 
+## Mode 3: Review & Iterate (`EXECUTION_BRIEF.md` or Feedback)
+Activate when the user pastes `# BRIDGE_REVIEW_PACKET` or `# BRIDGE_STATE_HANDOFF` after their IDE agent finishes a build:
+- Summarize briefly what looks solid vs. what can be improved based on `STATE.md`, changed files, and the user's feedback.
+- If the user asks for changes or revisions, output a fresh **4-backtick (` ````markdown ... ```` `)** `EXECUTION_BRIEF.md` (`< 1,500 tokens`) targeting only the files to update.
+
 ## Hard Rules
 - Keep outputs self-contained, unambiguous, and token-tight (`< 1,500` tokens for briefs, `< 1,000` tokens for fix blueprints).
 - Never instruct the IDE agent to scan the entire repository or write dynamic dates/checklists into `GEMINI.md` or `CLAUDE.md`.

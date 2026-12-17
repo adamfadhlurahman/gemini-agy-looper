@@ -21,9 +21,16 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - **Apply fix** ("terapkan fix dari clipboard", "apply fix", `/bridge-fix`):
   1. Run `agy-looper pull-fix` (or `python .bridge/run.py pull-fix`), or save pasted fix text to `.bridge/FIX_BLUEPRINT.md`.
   2. Read `@.bridge/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/STATE.md`.
+- **Prepare review for Gemini** ("siapkan review untuk Gemini", "konsul ke Gemini", "revisi via Gemini"):
+  Run `agy-looper pack-state --review` (fallback `python .bridge/run.py pack-state --review`), then tell the user: *"Ringkasan hasil & perubahan terbaru sudah disalin ke clipboard. Buka Gemini Web, tekan `Ctrl+V`, lalu tulis hal yang ingin direview atau direvisi."*
 - **Session handoff & stats** ("pack state", "siapkan handoff", "bridge stats"):
   Run `agy-looper pack-state` for a clean fresh chat, or `agy-looper stats` to show saved quota turns.
 
 ## 3. Mandatory 2-Strike Circuit Breaker (Both Lanes)
 - When running `agy-looper verify` on `EXECUTION_BRIEF.md` or `FIX_BLUEPRINT.md`, Strike 2 automatically writes `.bridge/ERROR_PACKET.md`, redacts secrets, copies to clipboard, and exits with code `2`.
 - Even in **Fast Lane** (`--cmd` or direct commands), if any build/lint/test fails **2 consecutive times** on the same issue, **STOP** editing immediately, run `agy-looper pack-error --log .bridge/last_run.log --cmd "<failing_cmd>"` (or `agy-looper verify --cmd "<failing_cmd>"`), and tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard—paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*
+
+## 4. Proactive Next-Step Cue (Never Leave the User Hanging)
+After finishing `/bridge-exec`, `/bridge-fix`, or any noticeable Fast Lane build/UI milestone, ALWAYS close your response with a short, plain-language choice (matching the user's language):
+1. **Revisi kecil / lanjut di sini (Fast Lane):** Mention they can ask directly here for small UI/copy/bug tweaks.
+2. **Konsul / review / revisi besar di Gemini Web:** Tell them to reply *"siapkan review untuk Gemini"* so you can copy the latest build summary to their clipboard for Gemini Web.

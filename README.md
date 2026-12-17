@@ -64,12 +64,14 @@ Follow this exact loop when building or debugging a project. Total setup takes u
 
 ---
 
-### Step 4: Clean Handoff for Long Sessions
+### Step 4: Review, Revise, or Clean Handoff
 
-When a chat starts getting long (or before opening a fresh session), tell AGY:
-> *"Pack state for handoff."*
-
-AGY copies `.bridge/STATE.md` + `git status -s` to your clipboard so your next Gemini or AGY chat resumes cleanly with zero re-scanning.
+After AGY finishes a build, it proactively offers you two choices so you never get stuck guessing what to do next:
+- **Small visual/copy tweaks:** Stay in AGY and describe the tweak right there (**Fast Lane**).
+- **Review the whole result or plan a bigger revision with Gemini Web:** Tell AGY:
+  > *"Siapkan review untuk Gemini"* (or *"Prepare review for Gemini"*)
+  AGY runs `pack-state --review` to copy your `STATE.md`, diff summary, and changed-file skeletons (secrets redacted) straight to your clipboard. Paste (`Ctrl+V`) into Gemini Web -> get feedback or a fresh `EXECUTION_BRIEF.md` -> continue the loop seamlessly.
+- **Starting a fresh chat:** Say *"Pack state for handoff"* to resume cleanly with zero repo re-scanning.
 
 ---
 
@@ -157,6 +159,7 @@ flowchart LR
 - *"Prepare project context for Gemini."* (packs repo tree + AST skeletons / key files, redacted)
 - *"Execute this brief from my clipboard."* (pulls & unwraps brief, runs `verify`)
 - *"Apply this fix from my clipboard."* (pulls & applies root-cause patch, runs `verify`)
+- *"Siapkan review untuk Gemini."* / *"Prepare review for Gemini."* (runs `pack-state --review` for post-build consultation & revisions)
 - *"Pack state for handoff."* (copies `STATE.md` + `git status` for a fresh chat)
 - *"Show bridge stats."* / *"Copy Gemini skill to clipboard."* (runs `stats` / `skill`)
 
