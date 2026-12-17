@@ -1232,11 +1232,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
     log_path = bridge_dir / "last_run.log"
 
     timed_out = False
+    verify_env = os.environ.copy()
+    verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     try:
         proc = subprocess.run(
             cmd,
             shell=True,
             cwd=target,
+            env=verify_env,
             text=True,
             encoding="utf-8",
             errors="replace",
