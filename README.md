@@ -1,5 +1,10 @@
 # gemini-agy-looper
 
+[![CI](https://github.com/adamfadhlurahman/gemini-agy-looper/actions/workflows/ci.yml/badge.svg)](https://github.com/adamfadhlurahman/gemini-agy-looper/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20(stdlib%20only)-brightgreen.svg)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. Let **Gemini Web** do the planning and root-cause debugging while **AGY** executes focused edits over a 4-file `.bridge/` contract.
 
 - **Zero-terminal setup**: Paste 1 sentence into AGY to install and initialize everything—no `pipx`, `uv`, or terminal skills required.
