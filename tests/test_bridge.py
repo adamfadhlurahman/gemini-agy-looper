@@ -68,9 +68,9 @@ class BridgeCLITests(unittest.TestCase):
             expected_files = (
                 ".agents/skills/agy-bridge/SKILL.md",
                 ".agents/rules/bridge-cache-guard.md",
-                ".agents/workflows/bridge-context.md",
-                ".agents/workflows/bridge-exec.md",
-                ".agents/workflows/bridge-fix.md",
+                ".agents/skills/bridge-context/SKILL.md",
+                ".agents/skills/bridge-exec/SKILL.md",
+                ".agents/skills/bridge-fix/SKILL.md",
                 ".claude/commands/bridge-context.md",
                 ".claude/commands/bridge-exec.md",
                 ".claude/commands/bridge-fix.md",
@@ -111,6 +111,24 @@ class BridgeCLITests(unittest.TestCase):
 
             rc_bad = cli.main(["init", "--target", str(target), "--agent", "unknown_ide"])
             self.assertEqual(rc_bad, 1)
+
+    def test_init_migrates_legacy_agy_workflows_to_modern_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            legacy_dir = target / ".agents" / "workflows"
+            legacy_dir.mkdir(parents=True)
+            (legacy_dir / "bridge-exec.md").write_text("legacy exec", encoding="utf-8")
+
+            rc = cli.main(["init", "--target", str(target), "--agent", "agy"])
+            self.assertEqual(rc, 0)
+            self.assertFalse((legacy_dir / "bridge-exec.md").exists())
+            self.assertTrue((legacy_dir / "bridge-exec.md.bak").is_file())
+            for skill_name in ("agy-bridge", "bridge-context", "bridge-exec", "bridge-fix"):
+                skill_file = target / ".agents" / "skills" / skill_name / "SKILL.md"
+                self.assertTrue(skill_file.is_file(), f"Missing {skill_file}")
+                text = skill_file.read_text(encoding="utf-8")
+                self.assertTrue(text.startswith("---\nname: "), f"Missing frontmatter in {skill_file}")
+                self.assertIn("\ndescription:", text)
 
     def test_secret_redactor(self) -> None:
         fake_google = "AIza" + "1234567890abcdefGHIJKLMNOpqrstuvwxyz"[:35]

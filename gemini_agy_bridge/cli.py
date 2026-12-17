@@ -49,9 +49,9 @@ AGENT_FILE_MAP: dict[str, tuple[tuple[str, str], ...]] = {
     "agy": (
         ("agents/agy/SKILL.md", ".agents/skills/agy-bridge/SKILL.md"),
         ("agents/agy/bridge-cache-guard.md", ".agents/rules/bridge-cache-guard.md"),
-        ("agents/agy/workflow-bridge-context.md", ".agents/workflows/bridge-context.md"),
-        ("agents/agy/workflow-bridge-exec.md", ".agents/workflows/bridge-exec.md"),
-        ("agents/agy/workflow-bridge-fix.md", ".agents/workflows/bridge-fix.md"),
+        ("agents/agy/skill-bridge-context.md", ".agents/skills/bridge-context/SKILL.md"),
+        ("agents/agy/skill-bridge-exec.md", ".agents/skills/bridge-exec/SKILL.md"),
+        ("agents/agy/skill-bridge-fix.md", ".agents/skills/bridge-fix/SKILL.md"),
     ),
     "claude": (
         ("agents/claude/command-bridge-context.md", ".claude/commands/bridge-context.md"),
@@ -298,6 +298,20 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     _write_local_runner(bridge_dir)
 
+    # Archive deprecated .agents/workflows/bridge-*.md if upgrading from an older install
+    archived_workflows: list[str] = []
+    if "agy" in agents:
+        legacy_dir = target / ".agents" / "workflows"
+        for legacy_name in ("bridge-context.md", "bridge-exec.md", "bridge-fix.md"):
+            legacy_file = legacy_dir / legacy_name
+            if legacy_file.is_file():
+                backup_file = legacy_dir / f"{legacy_name}.bak"
+                if not backup_file.exists():
+                    legacy_file.rename(backup_file)
+                else:
+                    legacy_file.unlink()
+                archived_workflows.append(legacy_name)
+
     added_ignores: list[str] = []
     for entry in BRIDGE_GITIGNORE_ENTRIES:
         if _ensure_gitignore_entry(target, entry):
@@ -306,6 +320,11 @@ def cmd_init(args: argparse.Namespace) -> int:
     print(f"Initialized gemini-agy-looper in {target}")
     print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
     print("- .bridge/ contract templates + local launcher (.bridge/run.py) ready")
+    if archived_workflows:
+        print(
+            "- Archived deprecated .agents/workflows/: "
+            f"{', '.join(archived_workflows)} (migrated to .agents/skills/)"
+        )
     if added_ignores:
         print(f"- Added {', '.join(added_ignores)} to {target / '.gitignore'}")
     if shutil.which("agy-looper") is None:
@@ -1454,6 +1473,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print("[OK] .gitignore bridge exclusions: complete")
     else:
         print(f"[WARN] .gitignore missing: {', '.join(missing_ignores)}")
+
+    legacy_dir = target / ".agents" / "workflows"
+    legacy_found = [
+        name
+        for name in ("bridge-context.md", "bridge-exec.md", "bridge-fix.md")
+        if (legacy_dir / name).is_file()
+    ]
+    if legacy_found:
+        print(
+            f"[WARN] Deprecated .agents/workflows/ found ({', '.join(legacy_found)}). "
+            "Run `init` to migrate to .agents/skills/."
+        )
 
     return 0
 

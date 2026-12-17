@@ -121,7 +121,7 @@ flowchart LR
 - **Automatic Secret Redaction**: Masks Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe keys (`sk-...`), AWS keys (`AKIA...`/`ASIA...`), PEM private keys, `Bearer`/`Basic` auth headers, URI credentials (`user:pass@`), and `API_KEY` / `SERVER_KEY` / `ACCESS_KEY` / `SIGNING_KEY` / `ENCRYPTION_KEY` / `SECRET` / `TOKEN` / `PASSWORD` assignments.
 
 ### Multi-Agent & Natural-Language Support
-- **4 IDE Targets + `all`**: Generates ready-to-use skills, rules, and workflows for **Antigravity** (`agy`), **Claude Code** (`claude`), **Cursor** (`cursor`), and **Codex** (`codex`).
+- **4 IDE Targets + `all`**: Generates modern skills, rules, and commands natively (no deprecated `.agents/workflows/` nag in Antigravity) for **Antigravity** (`agy`), **Claude Code** (`claude`), **Cursor** (`cursor`), and **Codex** (`codex`).
 - **Plain-Language + Slash Triggers**: Works via natural phrases (*"Prepare project context for Gemini"*, *"Execute this brief from my clipboard"*, *"Apply this fix from my clipboard"*, *"Check if gemini-agy-looper is ready"*) or `/bridge-context`, `/bridge-exec`, `/bridge-fix`.
 - **Non-Destructive & Git-Safe**: `init` preserves existing files unless `--force` is passed, and appends `.bridge/ERROR_PACKET.md`, `.bridge/last_run.log`, and `.bridge/run.py` to `.gitignore`.
 
