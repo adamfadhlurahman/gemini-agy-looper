@@ -23,6 +23,7 @@ DEFAULT_CMD_TIMEOUT = 60
 MAX_LOG_LINES = 60
 MAX_DIFF_CHARS = 2500
 MAX_UNTRACKED_CHARS = 1200
+MAX_REFERENCED_CHARS = 1200
 MAX_STATE_CHARS = 1000
 MAX_TREE_ENTRIES = 120
 
@@ -85,7 +86,12 @@ IGNORED_DIRS = {
 DEFAULT_CONTEXT_CANDIDATES = (
     "README.md",
     "pyproject.toml",
+    "requirements.txt",
     "package.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "vite.config.js",
+    "prisma/schema.prisma",
     "Cargo.toml",
     "go.mod",
     "GEMINI.md",
@@ -98,6 +104,8 @@ ENTRY_POINT_CANDIDATES = (
     "app.py",
     "server.py",
     "manage.py",
+    "backend/main.py",
+    "api/index.py",
     "index.html",
     "src/main.py",
     "src/app.py",
@@ -105,11 +113,16 @@ ENTRY_POINT_CANDIDATES = (
     "src/main.tsx",
     "src/App.tsx",
     "src/App.jsx",
+    "src/App.ts",
+    "src/server.ts",
     "src/index.ts",
     "src/index.js",
+    "server/index.ts",
     "app/page.tsx",
     "app/layout.tsx",
     "pages/index.tsx",
+    "main.go",
+    "src/main.rs",
 )
 
 BRIEF_MARKERS = ("# execution_brief", "## goal", "## target files", "## verification command")
@@ -345,6 +358,18 @@ def _decode_stream(data: str | bytes | None) -> str:
     return data
 
 
+def _read_text_smart(path: Path) -> str:
+    """Read text file handling UTF-8, UTF-8 BOM, UTF-16 BOM, and universal newlines."""
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+    elif raw.startswith(b"\xef\xbb\xbf"):
+        text = raw.decode("utf-8-sig", errors="replace")
+    else:
+        text = raw.decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, str]:
     """Collect failed command label and last 60 lines of output."""
     cmd_label = args.cmd or "(not specified)"
@@ -358,7 +383,7 @@ def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, 
                 log_path = candidate
         if not log_path.exists():
             return cmd_label, f"(log file not found: {args.log})"
-        raw = log_path.read_text(encoding="utf-8", errors="replace")
+        raw = _read_text_smart(log_path)
         return cmd_label, _tail_lines(raw, MAX_LOG_LINES) or "(log file is empty)"
 
     if args.cmd:
@@ -401,10 +426,106 @@ def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, 
     return cmd_label, "(no --log, --cmd, or stdin output provided)"
 
 
-def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, str]:
-    """Collect git status/diff-stat, diff (staged+unstaged), and untracked excerpts."""
+_TRACE_PY_RE = re.compile(r'File\s+["\']([^"\']+)["\']\s*,\s*line\s+(\d+)')
+_TRACE_COLON_RE = re.compile(r'(?<![A-Za-z0-9_])([A-Za-z0-9_./\\-]+\.[A-Za-z0-9]{1,8}):(\d+)(?::\d+)?')
+_DIFF_FILE_RE = re.compile(r'^diff --git (?:"a/(.+?)"|a/(\S+)) (?:"b/(.+?)"|b/(\S+))$', re.MULTILINE)
+
+
+def _resolve_repo_file(raw_path: str, target: Path) -> str | None:
+    """Normalize a candidate file path from logs into a safe target-relative POSIX path."""
+    cleaned = raw_path.strip().strip("\"'()[]").replace("\\", "/")
+    if not cleaned or cleaned.startswith(("http://", "https://")):
+        return None
+    p = Path(cleaned)
+    try:
+        resolved = p.resolve() if p.is_absolute() else (target / cleaned).resolve()
+        rel = resolved.relative_to(target.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+    top_dir = rel.split("/", 1)[0]
+    if top_dir in IGNORED_DIRS or is_sensitive_path(rel) or not resolved.is_file():
+        return None
+    return rel
+
+
+def _extract_traceback_refs(
+    log_tail: str, target: Path, excluded_rels: set[str]
+) -> list[tuple[str, int | None]]:
+    """Extract existing non-sensitive repo files (and line numbers) referenced in log_tail."""
+    refs: list[tuple[str, int | None]] = []
+    seen: set[str] = set(excluded_rels)
+    for pattern in (_TRACE_PY_RE, _TRACE_COLON_RE):
+        for match in pattern.finditer(log_tail):
+            rel = _resolve_repo_file(match.group(1), target)
+            if not rel or rel in seen:
+                continue
+            seen.add(rel)
+            try:
+                line_no = int(match.group(2))
+            except (TypeError, ValueError):
+                line_no = None
+            refs.append((rel, line_no))
+    return refs
+
+
+def _format_source_window(path: Path, rel: str, line_no: int | None, budget: int) -> str:
+    """Format a compact file excerpt centered around line_no when provided."""
+    raw = _read_text_smart(path).strip()
+    if not raw:
+        return ""
+    lines = raw.splitlines()
+    if line_no and line_no > 0 and len(lines) > 35:
+        start = max(1, line_no - 12)
+        end = min(len(lines), line_no + 15)
+        numbered = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(start, end + 1))
+        excerpt = _truncate_text(numbered, max(120, budget - 48))
+        return f"### `{rel}` (around line {line_no})\n```text\n{excerpt}\n```"
+    excerpt = _truncate_text(raw, max(120, budget - 40))
+    return f"### `{rel}`\n```text\n{excerpt}\n```"
+
+
+def _collect_referenced_sources(
+    target: Path,
+    log_tail: str,
+    excluded_rels: set[str],
+    allow_entry_fallback: bool,
+) -> str:
+    """Collect focused source excerpts referenced by traceback or entry points (non-git fallback)."""
+    candidates = _extract_traceback_refs(log_tail, target, excluded_rels)
+    if not candidates and allow_entry_fallback:
+        seen = set(excluded_rels)
+        for entry in ENTRY_POINT_CANDIDATES:
+            if entry in seen or is_sensitive_path(entry):
+                continue
+            if (target / entry).is_file():
+                candidates.append((entry, None))
+                seen.add(entry)
+            if len(candidates) >= 2:
+                break
+
+    if not candidates:
+        return ""
+
+    snippets: list[str] = []
+    budget = MAX_REFERENCED_CHARS
+    for rel, line_no in candidates[:2]:
+        if budget <= 120:
+            break
+        block = _format_source_window(target / rel, rel, line_no, min(budget, MAX_REFERENCED_CHARS // 2 + 200))
+        if not block:
+            continue
+        snippets.append(block)
+        budget -= len(block)
+    return "\n\n".join(snippets)
+
+
+def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, str, str]:
+    """Collect git status/diff-stat, diff, untracked excerpts, and traceback-referenced files."""
     if not _is_git_repo(target):
-        return "(not a git repository)", "(not a git repository)", ""
+        referenced = _collect_referenced_sources(
+            target, log_tail, excluded_rels=set(), allow_entry_fallback=True
+        )
+        return "(not a git repository)", "(not a git repository)", "", referenced
 
     ok_head, _ = _run_git(target, ["rev-parse", "--verify", "HEAD"])
     diff_args = ["diff", "HEAD"] if ok_head else ["diff", "--cached"]
@@ -422,6 +543,13 @@ def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, s
     diff_stat = "\n".join(stat_parts) if stat_parts else "(clean working tree)"
     diff_body = diff_out or "(no tracked diff)" if ok_diff else f"(git unavailable: {diff_out})"
 
+    diff_rels: set[str] = set()
+    if ok_diff and diff_out:
+        for m in _DIFF_FILE_RE.finditer(diff_out):
+            for grp in m.groups():
+                if grp:
+                    diff_rels.add(grp.replace("\\", "/"))
+
     untracked_rel: list[str] = []
     ok_untracked, untracked_out = _run_git(
         target, ["ls-files", "--others", "--exclude-standard"]
@@ -438,9 +566,6 @@ def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, s
             if full.is_file():
                 untracked_rel.append(rel)
 
-    if not untracked_rel:
-        return diff_stat, diff_body, ""
-
     # Prioritize untracked files mentioned in the stack trace/log output
     log_lower = log_tail.lower()
     untracked_rel.sort(
@@ -448,19 +573,27 @@ def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, s
     )
 
     snippets: list[str] = []
+    shown_untracked: set[str] = set()
     budget = MAX_UNTRACKED_CHARS
     for rel in untracked_rel[:2]:
         if budget <= 120:
             break
-        raw = (target / rel).read_text(encoding="utf-8-sig", errors="replace").strip()
+        raw = _read_text_smart(target / rel).strip()
         if not raw:
             continue
         excerpt = _truncate_text(raw, min(budget, MAX_UNTRACKED_CHARS // 2 + 200))
         block = f"### `{rel}` (untracked)\n```text\n{excerpt}\n```"
         snippets.append(block)
+        shown_untracked.add(rel)
         budget -= len(block)
 
-    return diff_stat, diff_body, "\n\n".join(snippets)
+    referenced = _collect_referenced_sources(
+        target,
+        log_tail,
+        excluded_rels=diff_rels | shown_untracked,
+        allow_entry_fallback=False,
+    )
+    return diff_stat, diff_body, "\n\n".join(snippets), referenced
 
 
 def _format_error_packet(
@@ -471,12 +604,23 @@ def _format_error_packet(
     state_body: str,
     max_chars: int,
     untracked_body: str = "",
+    referenced_body: str = "",
 ) -> str:
     """Build ERROR_PACKET.md strictly capped at max_chars."""
 
-    def render(cur_log: str, cur_stat: str, cur_diff: str, cur_untracked: str, cur_state: str) -> str:
+    def render(
+        cur_log: str,
+        cur_stat: str,
+        cur_diff: str,
+        cur_untracked: str,
+        cur_referenced: str,
+        cur_state: str,
+    ) -> str:
         untracked_section = (
             f"\n## Untracked Files\n{cur_untracked}\n" if cur_untracked else ""
+        )
+        referenced_section = (
+            f"\n## Referenced Source Files\n{cur_referenced}\n" if cur_referenced else ""
         )
         return (
             "# ERROR_PACKET\n\n"
@@ -487,29 +631,37 @@ def _format_error_packet(
             f"```text\n{cur_stat}\n```\n\n"
             "## Truncated Git Diff\n"
             f"```diff\n{cur_diff}\n```\n"
-            f"{untracked_section}\n"
+            f"{untracked_section}"
+            f"{referenced_section}\n"
             "## Current State (.bridge/STATE.md)\n"
             f"```markdown\n{cur_state}\n```\n"
         )
 
     cur_diff = _truncate_text(diff_body, MAX_DIFF_CHARS)
     cur_untracked = _truncate_text(untracked_body, MAX_UNTRACKED_CHARS) if untracked_body else ""
+    cur_referenced = _truncate_text(referenced_body, MAX_REFERENCED_CHARS) if referenced_body else ""
     cur_state = _truncate_text(state_body, MAX_STATE_CHARS)
     cur_log = log_tail
     cur_stat = _truncate_text(diff_stat, 800)
 
-    packet = render(cur_log, cur_stat, cur_diff, cur_untracked, cur_state)
+    packet = render(cur_log, cur_stat, cur_diff, cur_untracked, cur_referenced, cur_state)
     if len(packet) <= max_chars:
         return packet
 
     for field_name, shrink_fn in (
+        ("referenced", _truncate_text),
         ("untracked", _truncate_text),
         ("diff", _truncate_text),
         ("log", _truncate_head),
         ("stat", _truncate_text),
         ("state", _truncate_text),
     ):
-        if field_name == "untracked":
+        if field_name == "referenced":
+            if not cur_referenced:
+                continue
+            overhead = len(packet) - len(cur_referenced)
+            cur_referenced = shrink_fn(cur_referenced, max_chars - overhead) if overhead < max_chars else ""
+        elif field_name == "untracked":
             if not cur_untracked:
                 continue
             overhead = len(packet) - len(cur_untracked)
@@ -527,7 +679,7 @@ def _format_error_packet(
             overhead = len(packet) - len(cur_state)
             cur_state = shrink_fn(cur_state, max_chars - overhead) if overhead < max_chars else "... [omitted]"
 
-        packet = render(cur_log, cur_stat, cur_diff, cur_untracked, cur_state)
+        packet = render(cur_log, cur_stat, cur_diff, cur_untracked, cur_referenced, cur_state)
         if len(packet) <= max_chars:
             return packet
 
@@ -545,11 +697,11 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
     bridge_dir.mkdir(parents=True, exist_ok=True)
 
     cmd_label, log_tail = _collect_error_output(args, target)
-    diff_stat, diff_body, untracked_body = _collect_git_error_context(target, log_tail)
+    diff_stat, diff_body, untracked_body, referenced_body = _collect_git_error_context(target, log_tail)
 
     state_path = bridge_dir / "STATE.md"
     if state_path.exists():
-        state_body = state_path.read_text(encoding="utf-8", errors="replace").strip() or "(empty STATE.md)"
+        state_body = _read_text_smart(state_path).strip() or "(empty STATE.md)"
     else:
         state_body = "(no .bridge/STATE.md found)"
 
@@ -560,8 +712,9 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
         diff_body, omitted_diffs = filter_sensitive_diff(diff_body)
         diff_body, n2 = redact_secrets(diff_body)
         untracked_body, n3 = redact_secrets(untracked_body)
-        state_body, n4 = redact_secrets(state_body)
-        redactions = n0 + n1 + n2 + n3 + n4 + omitted_diffs
+        referenced_body, n4 = redact_secrets(referenced_body)
+        state_body, n5 = redact_secrets(state_body)
+        redactions = n0 + n1 + n2 + n3 + n4 + n5 + omitted_diffs
 
     packet = _format_error_packet(
         cmd_label=cmd_label,
@@ -571,6 +724,7 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
         state_body=state_body,
         max_chars=args.max_chars,
         untracked_body=untracked_body,
+        referenced_body=referenced_body,
     )
 
     out_path = bridge_dir / "ERROR_PACKET.md"
@@ -641,7 +795,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         if not args.no_redact and is_sensitive_path(rel):
             print(f"Skipped sensitive file: {rel}")
             continue
-        content = path.read_text(encoding="utf-8-sig", errors="replace").strip()
+        content = _read_text_smart(path).strip()
         excerpt = _truncate_text(content, per_file_budget)
         file_sections.append(f"### `{rel}`\n```text\n{excerpt}\n```")
 
@@ -777,7 +931,7 @@ def _pull_to_bridge(
         if not src_path.exists():
             print(f"Error: input file not found: {src_path}", file=sys.stderr)
             return 1
-        content = src_path.read_text(encoding="utf-8", errors="replace")
+        content = _read_text_smart(src_path)
         source_desc = str(src_path)
     else:
         ok, content_or_err = read_from_clipboard()

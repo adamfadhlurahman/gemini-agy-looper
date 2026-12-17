@@ -494,6 +494,56 @@ class BridgeCLITests(unittest.TestCase):
             f"\x1bPtmux;\x1b\x1b]52;c;{b64}\x07\x1b\\",
         )
 
+    def test_pack_error_handles_utf16_powershell_log_and_non_git_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / "app.py").write_text("def main():\n    return 1 / 0\n", encoding="utf-8")
+            (target / ".env").write_text("SECRET_KEY=should_never_leak\n", encoding="utf-8")
+
+            # Simulate Windows PowerShell UTF-16LE redirection log
+            log_file = target / ".bridge" / "last_run.log"
+            log_file.write_bytes(
+                'File "app.py", line 2, in main\r\nZeroDivisionError: division by zero\r\n'.encode("utf-16")
+            )
+
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                rc = cli.main(["pack-error", "--target", str(target), "--log", str(log_file), "--cmd", "python app.py"])
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("ZeroDivisionError: division by zero", packet)
+            self.assertIn("## Referenced Source Files", packet)
+            self.assertIn("app.py", packet)
+            self.assertIn("return 1 / 0", packet)
+            self.assertNotIn("should_never_leak", packet)
+
+    def test_pack_error_extracts_committed_traceback_file_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=target, check=True)
+
+            lines = [f"# padding line {i}" for i in range(1, 51)]
+            lines[39] = "def helper(): return 1 / 0  # boom line 40"
+            (target / "src").mkdir()
+            (target / "src" / "helper.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            subprocess.run(["git", "add", "src/helper.py"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "commit helper"], cwd=target, check=True)
+
+            log_file = target / "trace.log"
+            log_file.write_text('File "src/helper.py", line 40, in helper\nZeroDivisionError\n', encoding="utf-8")
+
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                rc = cli.main(["pack-error", "--target", str(target), "--log", str(log_file), "--cmd", "pytest"])
+
+            self.assertEqual(rc, 0)
+            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("src/helper.py", packet)
+            self.assertIn("around line 40", packet)
+            self.assertIn("boom line 40", packet)
+
 
 if __name__ == "__main__":
     unittest.main()

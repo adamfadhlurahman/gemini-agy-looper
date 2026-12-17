@@ -13,14 +13,16 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 
 ## 2. Natural-Language Triggers
 - **Prepare context** ("siapkan konteks", "pack context", `/bridge-context`):
-  Run `agy-looper pack-context --files <2-3 key entry files>` (or `python .bridge/run.py pack-context ...`), then tell the user: *"Redacted project context is on your clipboard—paste (`Ctrl+V`) into Gemini Web with `/agy-architect`."*
+  Run `agy-looper pack-context` (pass `--files <2-3 key entry files>` if non-default, or `python .bridge/run.py pack-context ...`), then tell the user: *"Redacted project context is on your clipboard—paste (`Ctrl+V`) into Gemini Web with `/agy-architect`."*
 - **Execute brief** ("kerjain brief dari clipboard", "execute brief", `/bridge-exec`):
   1. Run `agy-looper pull-brief` (or `python .bridge/run.py pull-brief`) unless the brief was pasted directly in chat (save pasted text to `.bridge/EXECUTION_BRIEF.md`).
   2. Read **only** `@.bridge/EXECUTION_BRIEF.md`, `@.bridge/STATE.md`, and the named `## Target Files`.
-  3. Implement within constraints, run `## Verification Command` (teeing/saving output to `.bridge/last_run.log` on failure), and update `.bridge/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
+  3. Implement within constraints, run `## Verification Command` (save output as UTF-8 to `.bridge/last_run.log` on failure), and update `.bridge/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
 - **Apply fix** ("terapkan fix dari clipboard", "apply fix", `/bridge-fix`):
   1. Run `agy-looper pull-fix` (or `python .bridge/run.py pull-fix`), or save pasted fix text to `.bridge/FIX_BLUEPRINT.md`.
   2. Read `@.bridge/FIX_BLUEPRINT.md` and only its target files, apply patch, verify, and update `.bridge/STATE.md`.
+- **Session handoff** ("pack state", "siapkan handoff"):
+  Run `agy-looper pack-state` (or `python .bridge/run.py pack-state`) to copy `.bridge/STATE.md` + `git status` for a clean fresh chat.
 
 ## 3. Mandatory 2-Strike Circuit Breaker (Both Lanes)
 If any build, lint, or test command fails **2 consecutive times** on the same issue:
