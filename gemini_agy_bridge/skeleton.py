@@ -23,6 +23,17 @@ _GO_SIG_RE = re.compile(r"^\s*(?:package\s+\w+|func\b[^{]+|type\s+\w+\s+(?:struc
 _RS_SIG_RE = re.compile(
     r"^\s*(?:(?:pub\s+)?(?:async\s+)?fn\b[^{]+|(?:pub\s+)?(?:struct|enum|trait|mod)\s+\w+|impl\b[^{]+)"
 )
+_PRISMA_SIG_RE = re.compile(r"^\s*(?:datasource|generator|model|enum|type)\s+\w+")
+_SQL_SIG_RE = re.compile(
+    r"(?i)^\s*(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW|INDEX|TYPE|FUNCTION)|ALTER\s+TABLE)\b"
+)
+_VUE_SVELTE_SIG_RE = re.compile(
+    r"^\s*(?:<script\b|<template\b|import\s+.+|export\s+(?:let|const|function|default)\b|"
+    r"(?:const|let)\s+\w+\s*=\s*(?:defineProps|defineEmits|ref|reactive|computed)\b|(?:async\s+)?function\s+\w+)"
+)
+_OOP_SIG_RE = re.compile(
+    r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|async)\s+)*(?:class|interface|enum|trait|def|function|fn)\s+\w+"
+)
 
 
 def _format_py_arg(arg: ast.arg) -> str:
@@ -126,6 +137,14 @@ def extract_skeleton(path: Path, text: str) -> tuple[str, bool]:
         extracted = _extract_line_signatures(text, _GO_SIG_RE)
     elif suffix == ".rs":
         extracted = _extract_line_signatures(text, _RS_SIG_RE)
+    elif suffix == ".prisma":
+        extracted = _extract_line_signatures(text, _PRISMA_SIG_RE, max_imports=0)
+    elif suffix == ".sql":
+        extracted = _extract_line_signatures(text, _SQL_SIG_RE, max_imports=0)
+    elif suffix in {".vue", ".svelte"}:
+        extracted = _extract_line_signatures(text, _VUE_SVELTE_SIG_RE)
+    elif suffix in {".java", ".rb", ".php"}:
+        extracted = _extract_line_signatures(text, _OOP_SIG_RE)
 
     if not extracted or len(extracted) >= len(text):
         return text, False

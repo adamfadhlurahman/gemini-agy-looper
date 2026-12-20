@@ -23,8 +23,8 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
   2. Read `@.bridge/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/STATE.md`.
 - **Prepare review for Gemini** ("siapkan review untuk Gemini", "konsul ke Gemini", "revisi via Gemini"):
   Run `agy-looper pack-state --review` (saves `.bridge/REVIEW_PACKET.md` for Folder Mode + copies to clipboard), then tell the user: *"Ringkasan hasil terbaru sudah disimpan ke `.bridge/REVIEW_PACKET.md` & disalin ke clipboard. Di Gemini Task (Folder Mode) tinggal tulis review/revisimu; di Gemini Web tekan `Ctrl+V`."*
-- **Session handoff & stats** ("pack state", "siapkan handoff", "bridge stats"):
-  Run `agy-looper pack-state` for a clean fresh chat, or `agy-looper stats` to show saved quota turns.
+- **Session handoff, rollback & stats** ("pack state", "undo last brief", "rollback", "bridge stats"):
+  Run `agy-looper pack-state` for a clean fresh chat, `agy-looper rollback` if an execution went wrong and the user wants pre-brief files restored, or `agy-looper stats` to show saved quota turns.
 
 ## 3. Mandatory 2-Strike Circuit Breaker (Both Lanes)
 - When running `agy-looper verify` on `EXECUTION_BRIEF.md` or `FIX_BLUEPRINT.md`, Strike 2 automatically writes `.bridge/ERROR_PACKET.md`, redacts secrets, copies to clipboard, and exits with code `2`.

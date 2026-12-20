@@ -133,7 +133,9 @@ flowchart LR
 - **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Task / Web, copyable via `agy-looper skill`) with `agy-bridge` `SKILL.md` (IDE agents) over one shared contract.
 - **Fast Lane vs. Bridge Lane**: Keeps simple 1-file tweaks directly in AGY; delegates multi-file planning, reviews, and stubborn bugs to Gemini.
 - **Mechanical 2-Strike Circuit Breaker (`verify`)**: Parses `## Verification Command` & `## Target Files` from the active brief/blueprint, tracks consecutive failures in `.bridge/strikes.json`, sets `PYTHONDONTWRITEBYTECODE=1` to prevent stale `.pyc` test races, audits target-file drift, and **auto-triggers `pack-error` on Strike 2** (exit code `2`).
-- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to extract classes, functions, docstrings, exports, and routes for `.py`/`.ts`/`.tsx`/`.js`/`.go`/`.rs`—fitting up to 8 key/dirty files per packet while reporting `~N tokens`.
+- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to extract classes, functions, docstrings, exports, schemas, and routes for `.py`/`.ts`/`.tsx`/`.js`/`.go`/`.rs`/`.prisma`/`.sql`/`.vue`/`.svelte`/`.java`/`.rb`/`.php`—fitting up to 8 key/dirty files per packet while reporting `~N tokens` (and giving explicit `--files` requests the full remaining character budget).
+- **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Every `pull-brief` / `pull-fix` automatically snapshots existing target files + `STATE.md` inside `.bridge/snapshots/latest/`, so *"Undo last brief"* restores pre-edit files in one command even without Git.
+- **Cross-Platform Command Normalization**: Leading Unix-style env vars (`PYTHONPATH=. pytest`, `NODE_ENV=test npm test`) in `## Verification Command` are extracted automatically so briefs run identically on Windows and Linux.
 - **Proactive Next-Step Handoff**: `verify` and IDE agent skills guide beginners to either refine locally or run `pack-state --review` (`Mode 3` in Gemini) instead of stopping silently after a build.
 - **Local ROI Metrics (`stats`)**: Tracks briefs pulled, fixes applied, verifications, 2-strike breakers triggered, secrets redacted, and estimated turns avoided inside `.bridge/metrics.json` (100% local, zero network telemetry).
 - **KV-Cache Guard**: Keeps `GEMINI.md` / `CLAUDE.md` static and enforces a `< 25`-line rule file (`.agents/rules/bridge-cache-guard.md`).
@@ -190,6 +192,7 @@ flowchart LR
 - *"Apply fix."* (accepts Folder Mode `.bridge/FIX_BLUEPRINT.md` or unwraps clipboard, runs `verify`)
 - *"Prepare review for Gemini."* / *"Siapkan review untuk Gemini."* (runs `pack-state --review` for post-build consultation & revisions)
 - *"Pack state for handoff."* (copies `STATE.md` + `git status` for a fresh chat)
+- *"Undo last brief."* / *"Rollback."* (restores target files from pre-brief snapshot via `rollback`)
 - *"Show bridge stats."* / *"Copy Gemini skill to clipboard."* (runs `stats` / `skill`)
 
 ---

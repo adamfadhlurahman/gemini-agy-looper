@@ -515,6 +515,45 @@ class BridgeCLITests(unittest.TestCase):
                 rc_fix = cli.main(["pull-fix", "--target", str(target), "--disk"])
             self.assertEqual(rc_fix, 0)
 
+    def test_rollback_env_prefix_and_prisma_skeleton(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / "mod.py").write_text("VALUE = 'original'\n", encoding="utf-8")
+            brief = (
+                "# EXECUTION_BRIEF\n\n"
+                "## Goal\nTest rollback and Unix env prefix on Windows/Linux.\n\n"
+                "## Target Files\n- `mod.py`\n\n"
+                "## Verification Command\n```bash\n"
+                f'MY_BRIDGE_FLAG=hello_env "{sys.executable}" -c "import os; assert os.environ[\'MY_BRIDGE_FLAG\'] == \'hello_env\'"\n'
+                "```\n"
+            )
+            brief_file = target / "in_brief.md"
+            brief_file.write_text(brief, encoding="utf-8")
+            self.assertEqual(cli.main(["pull-brief", "--target", str(target), "--file", str(brief_file)]), 0)
+
+            # Edit mod.py, verify env-prefix command works even on Windows cmd.exe, then rollback
+            (target / "mod.py").write_text("VALUE = 'broken_by_agent'\n", encoding="utf-8")
+            self.assertEqual(cli.main(["verify", "--target", str(target)]), 0)
+            self.assertEqual(cli.main(["rollback", "--target", str(target)]), 0)
+            self.assertEqual((target / "mod.py").read_text(encoding="utf-8"), "VALUE = 'original'\n")
+
+            # Verify Prisma schema skeleton extraction
+            prisma = "\n".join(
+                ["model User {", "  id Int @id", *[f"  field_{i} String" for i in range(32)], "}"]
+            )
+            (target / "schema.prisma").write_text(prisma, encoding="utf-8")
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                self.assertEqual(
+                    cli.main(["pack-context", "--target", str(target), "--skeleton", "--files", "schema.prisma"]),
+                    0,
+                )
+            self.assertIn("model User", captured[0])
+            self.assertNotIn("field_25", captured[0])
+
     def test_pull_unwraps_tagged_plain_and_nested_fences(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)

@@ -40,6 +40,7 @@ BRIDGE_GITIGNORE_ENTRIES = (
     ".bridge/strikes.json",
     ".bridge/metrics.json",
     ".bridge/sync.json",
+    ".bridge/snapshots/",
 )
 
 GEMINIIGNORE_ENTRIES = (
@@ -452,6 +453,26 @@ def _read_text_smart(path: Path) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _split_leading_env_vars(cmd: str) -> tuple[dict[str, str], str]:
+    """Extract leading POSIX VAR=VAL tokens so Unix-style test commands also work on Windows."""
+    extra_env: dict[str, str] = {}
+    rest = cmd.lstrip()
+    env_tok_re = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(\"[^\"]*\"|'[^']*'|[^\s]+)(?:\s+|$)")
+    while True:
+        m = env_tok_re.match(rest)
+        if not m:
+            break
+        remainder = rest[m.end() :]
+        if not remainder.strip():
+            break
+        val = m.group(2)
+        if len(val) >= 2 and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
+            val = val[1:-1]
+        extra_env[m.group(1)] = val
+        rest = remainder.lstrip()
+    return extra_env, rest
+
+
 def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, str]:
     """Collect failed command label and last 60 lines of output."""
     cmd_label = args.cmd or "(not specified)"
@@ -469,11 +490,15 @@ def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, 
         return cmd_label, _tail_lines(raw, MAX_LOG_LINES) or "(log file is empty)"
 
     if args.cmd:
+        extra_env, run_cmd = _split_leading_env_vars(args.cmd)
+        cmd_env = os.environ.copy()
+        cmd_env.update(extra_env)
         try:
             proc = subprocess.run(
-                args.cmd,
+                run_cmd,
                 shell=True,
                 cwd=target,
+                env=cmd_env,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
@@ -1105,7 +1130,11 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
 
     use_skeleton = bool(getattr(args, "skeleton", False))
     file_sections: list[str] = []
-    per_file_budget = max(400, (args.max_chars // 2) // max(1, len(selected_files)))
+    if args.files:
+        remaining = max(800, args.max_chars - len(tree_text) - len(state_text) - 250)
+        per_file_budget = max(400, remaining // max(1, len(selected_files)))
+    else:
+        per_file_budget = max(400, (args.max_chars // 2) // max(1, len(selected_files)))
     for path in selected_files:
         try:
             rel = path.resolve().relative_to(target).as_posix()
@@ -1334,6 +1363,42 @@ def _extract_markdown_block(text: str, expected_markers: tuple[str, ...]) -> str
     return text
 
 
+def _snapshot_contract_targets(target: Path, contract_text: str, source_label: str) -> int:
+    """Save pre-edit snapshots of existing target files + STATE.md before executing a brief/fix."""
+    bridge_dir = target / ".bridge"
+    snap_dir = bridge_dir / "snapshots" / "latest"
+    if snap_dir.exists():
+        shutil.rmtree(snap_dir, ignore_errors=True)
+    snap_dir.mkdir(parents=True, exist_ok=True)
+
+    candidates = sorted(_parse_target_files(contract_text))
+    backed_up: list[str] = []
+    for rel in [*candidates, ".bridge/STATE.md"]:
+        norm = rel.replace("\\", "/").removeprefix("./")
+        if is_sensitive_path(norm):
+            continue
+        src = (target / norm).resolve()
+        try:
+            src.relative_to(target.resolve())
+        except ValueError:
+            continue
+        if src.is_file() and norm not in backed_up:
+            dst = snap_dir / "files" / norm
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            backed_up.append(norm)
+
+    _save_json(
+        snap_dir / "manifest.json",
+        {
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "source": source_label,
+            "files": backed_up,
+        },
+    )
+    return len(backed_up)
+
+
 def _pull_to_bridge(
     args: argparse.Namespace,
     filename: str,
@@ -1362,9 +1427,10 @@ def _pull_to_bridge(
             return 1
         _record_contract_hash(target, filename, disk_content)
         _record_metrics(target, **{metric_key: 1})
+        snaps = _snapshot_contract_targets(target, disk_content, filename)
         print(
             f"Accepted {dst_path} on disk (Folder Mode, {len(disk_content)} chars, "
-            f"~{_estimate_tokens(disk_content)} tokens)."
+            f"~{_estimate_tokens(disk_content)} tokens; saved {snaps} snapshot file(s))."
         )
         return 0
 
@@ -1382,9 +1448,11 @@ def _pull_to_bridge(
             if disk_updated:
                 _record_contract_hash(target, filename, disk_content)
                 _record_metrics(target, **{metric_key: 1})
+                snaps = _snapshot_contract_targets(target, disk_content, filename)
                 print(
                     f"Detected updated {dst_path} written directly on disk (Folder Mode, "
-                    f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens)."
+                    f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens; "
+                    f"saved {snaps} snapshot file(s))."
                 )
                 return 0
             print(
@@ -1403,9 +1471,11 @@ def _pull_to_bridge(
         if disk_updated and (not clip_valid or _sha256_text(clip_extracted) == _sha256_text(disk_content)):
             _record_contract_hash(target, filename, disk_content)
             _record_metrics(target, **{metric_key: 1})
+            snaps = _snapshot_contract_targets(target, disk_content, filename)
             print(
                 f"Detected updated {dst_path} written directly on disk (Folder Mode, "
-                f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens)."
+                f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens; "
+                f"saved {snaps} snapshot file(s))."
             )
             return 0
 
@@ -1433,9 +1503,11 @@ def _pull_to_bridge(
     dst_path.write_text(normalized, encoding="utf-8")
     _record_contract_hash(target, filename, normalized)
     _record_metrics(target, **{metric_key: 1})
+    snaps = _snapshot_contract_targets(target, normalized, filename)
     print(
         f"Wrote {dst_path} from {source_desc} "
-        f"({len(normalized)} chars, ~{_estimate_tokens(normalized)} tokens)."
+        f"({len(normalized)} chars, ~{_estimate_tokens(normalized)} tokens; "
+        f"saved {snaps} snapshot file(s))."
     )
     return 0
 
@@ -1483,11 +1555,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     log_path = bridge_dir / "last_run.log"
 
     timed_out = False
+    extra_env, run_cmd = _split_leading_env_vars(cmd)
     verify_env = os.environ.copy()
+    verify_env.update(extra_env)
     verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     try:
         proc = subprocess.run(
-            cmd,
+            run_cmd,
             shell=True,
             cwd=target,
             env=verify_env,
@@ -1553,6 +1627,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     print(
                         f"[WARN] Modified file(s) outside ## Target Files: {', '.join(drift[:6])}"
                     )
+        state_path = bridge_dir / "STATE.md"
+        if state_path.is_file():
+            state_lines = len(_read_text_smart(state_path).splitlines())
+            if state_lines > 45:
+                print(
+                    f"[WARN] .bridge/STATE.md has {state_lines} lines (> 45); "
+                    "trim old entries to keep context tight."
+                )
         return 0
 
     prev = _load_json(strikes_path, {"cmd": "", "count": 0, "last_exit": 0})
@@ -1603,6 +1685,42 @@ def cmd_verify(args: argparse.Namespace) -> int:
         "then run `pull-fix`."
     )
     return 2
+
+
+def cmd_rollback(args: argparse.Namespace) -> int:
+    """Restore existing target files + STATE.md from the latest pre-brief/pre-fix snapshot."""
+    target = Path(args.target).resolve()
+    snap_dir = target / ".bridge" / "snapshots" / "latest"
+    manifest_path = snap_dir / "manifest.json"
+    if not manifest_path.is_file():
+        print("Error: no pre-brief snapshot found in .bridge/snapshots/latest/.", file=sys.stderr)
+        return 1
+
+    manifest = _load_json(manifest_path, {"files": [], "source": "", "created_at": ""})
+    files: list[str] = list(manifest.get("files", []))
+    if getattr(args, "list", False):
+        print(
+            f"Latest snapshot ({manifest.get('source', 'unknown')} @ {manifest.get('created_at', '')}):"
+        )
+        for rel in files:
+            print(f"- {rel}")
+        return 0
+
+    restored: list[str] = []
+    for rel in files:
+        src = snap_dir / "files" / rel
+        if not src.is_file():
+            continue
+        dst = target / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        restored.append(rel)
+
+    _save_json(target / ".bridge" / "strikes.json", {"cmd": "", "count": 0, "last_exit": 0})
+    print(f"Restored {len(restored)} file(s) from pre-edit snapshot and reset strike counter (0/2):")
+    for rel in restored:
+        print(f"- {rel}")
+    return 0
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
@@ -1744,6 +1862,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             "Run `init` to migrate to .agents/skills/."
         )
 
+    state_file = bridge_dir / "STATE.md"
+    if state_file.is_file():
+        state_lines = len(_read_text_smart(state_file).splitlines())
+        if state_lines > 45:
+            print(f"[WARN] .bridge/STATE.md is {state_lines} lines (> 45); trim to keep cache lean.")
+
     return 0
 
 
@@ -1870,6 +1994,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats.add_argument("--json", action="store_true", help="Output metrics as JSON.")
     p_stats.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_stats.set_defaults(func=cmd_stats)
+
+    p_rb = subparsers.add_parser(
+        "rollback",
+        help="Restore existing target files and STATE.md from the latest pre-brief/pre-fix snapshot.",
+    )
+    p_rb.add_argument("--list", action="store_true", help="List files captured in the latest snapshot.")
+    p_rb.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_rb.set_defaults(func=cmd_rollback)
 
     p_skill = subparsers.add_parser(
         "skill", help="Copy or print Gemini Web agy-architect SKILL.md for easy import."

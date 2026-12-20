@@ -14,6 +14,7 @@ Power users and IDE agents can invoke `agy-looper` directly (or via `python .bri
 | `pull-fix` | `--disk`, `--file PATH`, `--raw`, `--force`, `--target PATH` | Auto-accept Folder Mode disk blueprint, `--file`, or unwrap clipboard markdown fences into `.bridge/FIX_BLUEPRINT.md` |
 | `verify` | `--cmd CMD`, `--source auto\|brief\|fix`, `--timeout 60`, `--reset`, `--target PATH` | Run verification command, audit `## Target Files` drift, track consecutive strikes, and auto-trigger `pack-error` on Strike 2 (exit `2`) |
 | `stats` | `--json`, `--target PATH` | Show local ROI metrics from `.bridge/metrics.json` (briefs, breakers, secrets redacted, est. turns saved) |
+| `rollback` | `--list`, `--target PATH` | Restore pre-brief/pre-fix target files and `.bridge/STATE.md` from `.bridge/snapshots/latest/` |
 | `skill` | `--print`, `--osc52` | Copy (or print) bundled Gemini Web `agy-architect` `SKILL.md` to clipboard |
 | `doctor` | `--target PATH` | Check Python version, global/local CLI, clipboard tool, git status, and `.bridge/` health |
 
