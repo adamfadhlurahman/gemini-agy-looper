@@ -5,7 +5,16 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20(stdlib%20only)-brightgreen.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini Web** (`gemini.google.com`) into your architect and root-cause debugger while keeping **AGY** (or Claude Code / Cursor / Codex) focused on surgical edits over a 4-file `.bridge/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero third-party pip dependencies**.
+Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** pairs **Gemini Task / Gemini Web** (your architect and root-cause debugger) with **AGY** (or Claude Code / Cursor / Codex) over a deterministic `.bridge/` contract—supporting **both** **Zero-Copy-Paste Folder Mode** (Gemini Desktop Task connected folders) and **1-Click Clipboard Mode** (Gemini Web)—with **zero MCP bloat**, **zero extra API keys**, and **zero third-party pip dependencies**.
+
+---
+
+## Two Ways to Loop (Auto-Detected)
+
+| Mode | Where to Use | How Context / Briefs Move |
+| :--- | :--- | :--- |
+| **Folder Mode (Zero Copy-Paste)** | **Gemini Desktop App (Task Mode)** with your project `Folder` attached | Gemini reads `.bridge/STATE.md`, `PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md` and writes `.bridge/EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` **straight to disk**. `pull-brief` / `pull-fix` auto-detect disk updates! |
+| **Clipboard Mode (Classic Web)** | **Gemini Web** (`gemini.google.com`) or headless/remote SSH | `pack-*` copies redacted packets to clipboard; Gemini replies in a 4-backtick copy-safe block; `pull-*` unwraps your clipboard cleanly. |
 
 ---
 
@@ -27,12 +36,12 @@ Follow this exact loop when building or debugging a project. Total setup takes u
 
 ### Step 1: Plan in Gemini Web (Architect Phase)
 
-- **For a brand-new project or feature**, prompt Gemini Web directly:
+- **For a brand-new project or feature**, prompt Gemini directly (if using **Gemini Desktop Task**, click **Folder** and attach your project folder first!):
   > `/agy-architect Build a personal finance tracker with dark mode, split-bill calculation, unit tests, and CSV export.`
 - **For an existing codebase**, first tell AGY:
   > *"Prepare project context for Gemini."*
-  AGY runs `pack-context`, redacts secrets, and puts your repo tree + `STATE.md` + key entry files on your clipboard. Press `Ctrl+V` in Gemini Web followed by your request.
-- **Output:** Gemini replies with one compact, fenced `EXECUTION_BRIEF.md` block (`< 1,500` tokens) containing only target files, contracts, and the exact verification command. Click **Copy**.
+  AGY runs `pack-context --skeleton`, writes `.bridge/PROJECT_CONTEXT.md`, and copies your redacted repo tree + `STATE.md` + AST skeletons to clipboard. In **Folder Mode**, Gemini reads it directly; on **Gemini Web**, press `Ctrl+V`.
+- **Output:** In **Folder Mode**, Gemini writes `.bridge/EXECUTION_BRIEF.md` straight to disk. On **Gemini Web**, click **Copy** on the 4-backtick brief block (`< 1,500` tokens).
 
 ---
 
@@ -40,9 +49,9 @@ Follow this exact loop when building or debugging a project. Total setup takes u
 
 1. Switch to **AGY** (recommended: **Orchestrator / Flash** mode so you don't burn flagship reasoning quota on an already-planned brief).
 2. Say in plain English (or run `/bridge-exec`):
-   > *"Execute this brief from my clipboard."*
+   > *"Execute brief"* (or *"Execute this brief from my clipboard"*)
 3. **What AGY does automatically:**
-   - Unwraps the clipboard brief into `.bridge/EXECUTION_BRIEF.md`.
+   - Runs `pull-brief` (auto-accepts Folder Mode disk edits to `.bridge/EXECUTION_BRIEF.md`, or unwraps your clipboard).
    - Reads and edits **only** the target files listed in the brief (skipping exploratory repo scans).
    - Updates `.bridge/STATE.md` (`<= 40` lines) while leaving `GEMINI.md` / `CLAUDE.md` untouched to preserve prompt KV cache.
    - Runs **`agy-looper verify`**, which executes `## Verification Command`, checks for unplanned file edits outside `## Target Files`, and enforces the 2-Strike Circuit Breaker mechanically.
@@ -114,7 +123,7 @@ flowchart LR
 - **Self-Contained `.bridge/run.py` Launcher**: Every `init` writes a local fallback runner so IDE agents never waste turns hitting `command not found` even without `pipx` or `uv`.
 - **Smart Entry-Point Auto-Discovery**: When `pack-context` is run without `--files`, it automatically detects common project entry points (`src/`, `app/`, `package.json`, `pyproject.toml`, etc.) alongside the gitignore-aware file tree.
 - **Complete Failure Capture (`pack-error`)**: Collects `--log` tails (handling UTF-8 and Windows PowerShell UTF-16 BOM logs) or runs `--cmd` with a **60s default timeout**, combines `git diff HEAD` (staged + unstaged), discovers nested untracked folders (`git ls-files --others`), and extracts line-windowed source excerpts referenced in tracebacks (with automatic entry-point fallback in non-git folders).
-- **Resilient Markdown Unwrapper (`pull-brief` / `pull-fix`)**: Uses 4-backtick safe wrapping in `agy-architect` so nested code fences never break Gemini Web's Copy button, and cleanly extracts ```` ````markdown ````, ```` ```markdown ````, or plain ```` ``` ```` blocks.
+- **Dual-Transport (`pull-brief` / `pull-fix`)**: Auto-detects direct disk writes in `.bridge/` from **Gemini Desktop Task Folder Mode** (via SHA-256 sync ledger + `--disk` flag) AND unwraps ```` ````markdown ````, ```` ```markdown ````, or plain ```` ``` ```` clipboard blocks from Gemini Web. Also saves `.bridge/PROJECT_CONTEXT.md` and `.bridge/REVIEW_PACKET.md` for zero-paste Folder Mode reads.
 - **Environment Diagnostics (`doctor`)**: Verifies Python version, global/local CLI paths, clipboard backend, Git status, `.bridge/` health, installed IDE profiles, and `.gitignore` protections in one command.
 - **Cross-Platform + Headless Transport**: Auto-detects PowerShell/`clip` (Windows), `pbcopy`/`pbpaste` (macOS), and `wl-copy`/`xclip`/`xsel` (Linux); supports `--osc52` (auto-enabled on SSH TTY) and `--out` / `--file` file fallback.
 

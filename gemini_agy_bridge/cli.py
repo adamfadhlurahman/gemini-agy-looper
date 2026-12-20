@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import re
@@ -32,10 +33,13 @@ MAX_TREE_ENTRIES = 120
 
 BRIDGE_GITIGNORE_ENTRIES = (
     ".bridge/ERROR_PACKET.md",
+    ".bridge/PROJECT_CONTEXT.md",
+    ".bridge/REVIEW_PACKET.md",
     ".bridge/last_run.log",
     ".bridge/run.py",
     ".bridge/strikes.json",
     ".bridge/metrics.json",
+    ".bridge/sync.json",
 )
 
 BRIDGE_TEMPLATE_FILES = (
@@ -295,6 +299,12 @@ def cmd_init(args: argparse.Namespace) -> int:
             return 1
         if args.force or not dst.exists():
             shutil.copy2(src, dst)
+            if name in ("EXECUTION_BRIEF.md", "FIX_BLUEPRINT.md"):
+                _record_contract_hash(target, name, _read_text_smart(dst))
+        elif name in ("EXECUTION_BRIEF.md", "FIX_BLUEPRINT.md"):
+            sync_data = _load_json(bridge_dir / "sync.json", {})
+            if name not in sync_data:
+                _record_contract_hash(target, name, _read_text_smart(dst))
 
     _write_local_runner(bridge_dir)
 
@@ -748,6 +758,48 @@ def _save_json(path: Path, payload: dict) -> None:
         pass
 
 
+def _sha256_text(text: str) -> str:
+    """Return hex SHA-256 of normalized text."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n") + "\n"
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _record_contract_hash(target: Path, filename: str, content: str) -> None:
+    """Persist last known SHA-256 hash of a .bridge/ contract file for Folder Mode detection."""
+    sync_path = target / ".bridge" / "sync.json"
+    sync_data = _load_json(sync_path, {})
+    sync_data[filename] = _sha256_text(content)
+    _save_json(sync_path, sync_data)
+
+
+def _detect_external_disk_contract(
+    target: Path,
+    filename: str,
+    expected_markers: tuple[str, ...],
+) -> tuple[bool, str]:
+    """Return (is_externally_updated_valid_contract, disk_content)."""
+    dst_path = target / ".bridge" / filename
+    if not dst_path.is_file():
+        return False, ""
+    disk_content = _read_text_smart(dst_path)
+    if not disk_content.strip():
+        return False, ""
+    # Skip starter template files bundled in assets/bridge/
+    template_path = ASSETS_ROOT / "bridge" / filename
+    if template_path.is_file() and _sha256_text(disk_content) == _sha256_text(_read_text_smart(template_path)):
+        return False, disk_content
+
+    sync_data = _load_json(target / ".bridge" / "sync.json", {})
+    last_hash = sync_data.get(filename)
+    if last_hash and _sha256_text(disk_content) == last_hash:
+        return False, disk_content
+
+    lowered = disk_content.lower()
+    if any(marker in lowered for marker in expected_markers):
+        return True, disk_content
+    return False, disk_content
+
+
 def _record_metrics(target: Path, **deltas: int) -> None:
     """Update local .bridge/metrics.json counters without affecting exit status."""
     bridge_dir = target / ".bridge"
@@ -1042,6 +1094,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
     packet = _truncate_text(raw_packet, args.max_chars)
     _record_metrics(target, context_packs=1, secrets_redacted=redactions)
 
+    folder_ctx_path: Path | None = None
     if args.out:
         out_path = Path(args.out)
         if not out_path.is_absolute():
@@ -1049,6 +1102,12 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(packet, encoding="utf-8")
         print(f"Wrote context packet to {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)")
+    elif (target / ".bridge").is_dir():
+        folder_ctx_path = target / ".bridge" / "PROJECT_CONTEXT.md"
+        folder_ctx_path.write_text(packet, encoding="utf-8")
+        print(
+            f"Wrote {folder_ctx_path} for Folder Mode ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)"
+        )
 
     copied, info = copy_to_clipboard(packet, use_osc52=args.osc52)
     if redactions:
@@ -1060,7 +1119,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         )
     else:
         print(f"Warning: clipboard copy unavailable ({info}).")
-        if not args.out:
+        if not args.out and folder_ctx_path is None:
             print("\n" + packet)
     return 0
 
@@ -1162,6 +1221,13 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
     if not args.no_redact:
         summary, redactions = redact_secrets(summary)
 
+    if is_review and (target / ".bridge").is_dir():
+        review_path = target / ".bridge" / "REVIEW_PACKET.md"
+        review_path.write_text(summary, encoding="utf-8")
+        print(
+            f"Wrote {review_path} for Folder Mode ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens)"
+        )
+
     _record_metrics(target, secrets_redacted=redactions)
     copied, info = copy_to_clipboard(summary, use_osc52=args.osc52)
     if redactions:
@@ -1226,8 +1292,33 @@ def _pull_to_bridge(
     expected_markers: tuple[str, ...],
     label: str,
 ) -> int:
-    """Pull content from --file or clipboard into .bridge/<filename>."""
+    """Pull content from --file, Folder Mode disk edit, or clipboard into .bridge/<filename>."""
     target = Path(args.target).resolve()
+    bridge_dir = target / ".bridge"
+    dst_path = bridge_dir / filename
+    metric_key = "briefs_pulled" if filename == "EXECUTION_BRIEF.md" else "fixes_pulled"
+
+    if getattr(args, "disk", False):
+        if not dst_path.is_file():
+            print(f"Error: {dst_path} does not exist.", file=sys.stderr)
+            return 1
+        disk_content = _read_text_smart(dst_path)
+        if not disk_content.strip():
+            print(f"Error: {dst_path} is empty.", file=sys.stderr)
+            return 1
+        if not args.force and not any(m in disk_content.lower() for m in expected_markers):
+            print(
+                f"Error: {dst_path} does not look like a valid {label}. Pass --force to accept anyway.",
+                file=sys.stderr,
+            )
+            return 1
+        _record_contract_hash(target, filename, disk_content)
+        _record_metrics(target, **{metric_key: 1})
+        print(
+            f"Accepted {dst_path} on disk (Folder Mode, {len(disk_content)} chars, "
+            f"~{_estimate_tokens(disk_content)} tokens)."
+        )
+        return 0
 
     if args.file:
         src_path = Path(args.file)
@@ -1237,14 +1328,39 @@ def _pull_to_bridge(
         content = _read_text_smart(src_path)
         source_desc = str(src_path)
     else:
+        disk_updated, disk_content = _detect_external_disk_contract(target, filename, expected_markers)
         ok, content_or_err = read_from_clipboard()
         if not ok:
+            if disk_updated:
+                _record_contract_hash(target, filename, disk_content)
+                _record_metrics(target, **{metric_key: 1})
+                print(
+                    f"Detected updated {dst_path} written directly on disk (Folder Mode, "
+                    f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens)."
+                )
+                return 0
             print(
                 f"Error: could not read from clipboard ({content_or_err}). "
-                "Use --file PATH as a fallback.",
+                "Use --file PATH or --disk as a fallback.",
                 file=sys.stderr,
             )
             return 1
+
+        clip_raw = content_or_err
+        clip_extracted = _extract_markdown_block(clip_raw, expected_markers) if not args.raw else clip_raw
+        clip_valid = bool(clip_extracted.strip()) and any(
+            marker in clip_extracted.lower() for marker in expected_markers
+        )
+
+        if disk_updated and (not clip_valid or _sha256_text(clip_extracted) == _sha256_text(disk_content)):
+            _record_contract_hash(target, filename, disk_content)
+            _record_metrics(target, **{metric_key: 1})
+            print(
+                f"Detected updated {dst_path} written directly on disk (Folder Mode, "
+                f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens)."
+            )
+            return 0
+
         content = content_or_err
         source_desc = "clipboard"
 
@@ -1264,12 +1380,10 @@ def _pull_to_bridge(
         )
         return 1
 
-    bridge_dir = target / ".bridge"
     bridge_dir.mkdir(parents=True, exist_ok=True)
-    dst_path = bridge_dir / filename
     normalized = content.rstrip("\r\n") + "\n"
     dst_path.write_text(normalized, encoding="utf-8")
-    metric_key = "briefs_pulled" if filename == "EXECUTION_BRIEF.md" else "fixes_pulled"
+    _record_contract_hash(target, filename, normalized)
     _record_metrics(target, **{metric_key: 1})
     print(
         f"Wrote {dst_path} from {source_desc} "
@@ -1637,15 +1751,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_state.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_state.set_defaults(func=cmd_pack_state)
 
-    p_brief = subparsers.add_parser("pull-brief", help="Write clipboard or --file to .bridge/EXECUTION_BRIEF.md.")
+    p_brief = subparsers.add_parser("pull-brief", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/EXECUTION_BRIEF.md.")
     p_brief.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")
+    p_brief.add_argument("--disk", action="store_true", help="Accept .bridge/EXECUTION_BRIEF.md already written on disk (Folder Mode).")
     p_brief.add_argument("--raw", action="store_true", help="Skip outer markdown fence unwrapping.")
     p_brief.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
     p_brief.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_brief.set_defaults(func=cmd_pull_brief)
 
-    p_fix = subparsers.add_parser("pull-fix", help="Write clipboard or --file to .bridge/FIX_BLUEPRINT.md.")
+    p_fix = subparsers.add_parser("pull-fix", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/FIX_BLUEPRINT.md.")
     p_fix.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")
+    p_fix.add_argument("--disk", action="store_true", help="Accept .bridge/FIX_BLUEPRINT.md already written on disk (Folder Mode).")
     p_fix.add_argument("--raw", action="store_true", help="Skip outer markdown fence unwrapping.")
     p_fix.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
     p_fix.add_argument("--target", default=".", help="Target repository directory (default: .)")

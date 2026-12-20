@@ -465,6 +465,46 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("ui.py", packet)
             self.assertNotIn("supersecretvalue123", packet)
             self.assertNotIn("never_show_me", packet)
+            self.assertTrue((target / ".bridge" / "REVIEW_PACKET.md").is_file())
+
+    def test_folder_mode_direct_disk_brief_and_fix_without_clipboard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            cli.main(["init", "--target", str(target)])
+            (target / "app.py").write_text("x = 1\n", encoding="utf-8")
+
+            # pack-context also persists .bridge/PROJECT_CONTEXT.md for Gemini Task Folder Mode
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                rc_ctx = cli.main(["pack-context", "--target", str(target)])
+            self.assertEqual(rc_ctx, 0)
+            self.assertTrue((target / ".bridge" / "PROJECT_CONTEXT.md").is_file())
+
+            # Simulate Gemini Desktop Task Mode writing EXECUTION_BRIEF.md directly to disk
+            disk_brief = "# EXECUTION_BRIEF\n\n## Goal\nBuild directly via Folder Mode.\n\n## Target Files\n- `app.py`\n\n## Verification Command\n```bash\npytest\n```\n"
+            (target / ".bridge" / "EXECUTION_BRIEF.md").write_text(disk_brief, encoding="utf-8")
+
+            # Even with unrelated URL on clipboard (or headless failure), pull-brief accepts Folder Mode disk brief
+            with mock.patch.object(cli, "read_from_clipboard", return_value=(True, "https://unrelated.example")):
+                rc_pull = cli.main(["pull-brief", "--target", str(target)])
+            self.assertEqual(rc_pull, 0)
+            self.assertEqual(
+                (target / ".bridge" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8").strip(),
+                disk_brief.strip(),
+            )
+
+            # Now on Task #2 (user copies a new brief to clipboard while disk unchanged since Task #1), clipboard wins
+            clip_brief = "# EXECUTION_BRIEF\n\n## Goal\nTask 2 from clipboard.\n\n## Target Files\n- `app.py`\n"
+            with mock.patch.object(cli, "read_from_clipboard", return_value=(True, clip_brief)):
+                rc_pull2 = cli.main(["pull-brief", "--target", str(target)])
+            self.assertEqual(rc_pull2, 0)
+            self.assertIn("Task 2 from clipboard.", (target / ".bridge" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8"))
+
+            # Verify --disk flag on pull-fix works even when clipboard is unavailable
+            disk_fix = "# FIX_BLUEPRINT\n\n## Root Cause\nTypo.\n\n## Target Files\n- `app.py`\n"
+            (target / ".bridge" / "FIX_BLUEPRINT.md").write_text(disk_fix, encoding="utf-8")
+            with mock.patch.object(cli, "read_from_clipboard", return_value=(False, "headless")):
+                rc_fix = cli.main(["pull-fix", "--target", str(target), "--disk"])
+            self.assertEqual(rc_fix, 0)
 
     def test_pull_unwraps_tagged_plain_and_nested_fences(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

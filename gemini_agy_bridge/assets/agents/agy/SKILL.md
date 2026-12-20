@@ -13,16 +13,16 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 
 ## 2. Natural-Language Triggers
 - **Prepare context** ("siapkan konteks", "pack context", `/bridge-context`):
-  Run `agy-looper pack-context --skeleton` for multi-file repos (or `pack-context --files <2-3 key entry files>`; fallback `python .bridge/run.py ...`), then tell the user: *"Redacted project context is on your clipboard—paste (`Ctrl+V`) into Gemini Web with `/agy-architect`."*
-- **Execute brief** ("kerjain brief dari clipboard", "execute brief", `/bridge-exec`):
-  1. Run `agy-looper pull-brief` (or `python .bridge/run.py pull-brief`) unless the brief was pasted directly in chat (save pasted text to `.bridge/EXECUTION_BRIEF.md`).
+  Run `agy-looper pack-context --skeleton` for multi-file repos (saves `.bridge/PROJECT_CONTEXT.md` for Folder Mode + copies redacted context to clipboard), then tell the user: *"Context saved to `.bridge/PROJECT_CONTEXT.md` and copied to clipboard. In Gemini Task (Folder Mode) just ask directly; on Gemini Web press `Ctrl+V` with `/agy-architect`."*
+- **Execute brief** ("kerjain brief", "execute brief", `/bridge-exec`):
+  1. Always run `agy-looper pull-brief` (or `python .bridge/run.py pull-brief`)—it **auto-detects Folder Mode** (direct disk edits to `.bridge/EXECUTION_BRIEF.md`) AND Clipboard Mode!
   2. Read **only** `@.bridge/EXECUTION_BRIEF.md`, `@.bridge/STATE.md`, and the named `## Target Files`.
   3. Implement within constraints, then run **`agy-looper verify`** (which runs `## Verification Command`, enforces the 2-Strike Circuit Breaker automatically, and checks target-file drift). On pass, update `.bridge/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
-- **Apply fix** ("terapkan fix dari clipboard", "apply fix", `/bridge-fix`):
-  1. Run `agy-looper pull-fix` (or `python .bridge/run.py pull-fix`), or save pasted fix text to `.bridge/FIX_BLUEPRINT.md`.
+- **Apply fix** ("terapkan fix", "apply fix", `/bridge-fix`):
+  1. Run `agy-looper pull-fix` (auto-detects both Folder Mode disk edits and Clipboard Mode).
   2. Read `@.bridge/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/STATE.md`.
 - **Prepare review for Gemini** ("siapkan review untuk Gemini", "konsul ke Gemini", "revisi via Gemini"):
-  Run `agy-looper pack-state --review` (fallback `python .bridge/run.py pack-state --review`), then tell the user: *"Ringkasan hasil & perubahan terbaru sudah disalin ke clipboard. Buka Gemini Web, tekan `Ctrl+V`, lalu tulis hal yang ingin direview atau direvisi."*
+  Run `agy-looper pack-state --review` (saves `.bridge/REVIEW_PACKET.md` for Folder Mode + copies to clipboard), then tell the user: *"Ringkasan hasil terbaru sudah disimpan ke `.bridge/REVIEW_PACKET.md` & disalin ke clipboard. Di Gemini Task (Folder Mode) tinggal tulis review/revisimu; di Gemini Web tekan `Ctrl+V`."*
 - **Session handoff & stats** ("pack state", "siapkan handoff", "bridge stats"):
   Run `agy-looper pack-state` for a clean fresh chat, or `agy-looper stats` to show saved quota turns.
 
