@@ -13,7 +13,7 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 
 ## 2. Natural-Language Triggers
 - **Prepare context** ("siapkan konteks", "pack context", `/bridge-context`):
-  Run `agy-looper pack-context --skeleton` for multi-file repos (saves `.bridge/PROJECT_CONTEXT.md` for Folder Mode + copies redacted context to clipboard), then tell the user: *"Context saved to `.bridge/PROJECT_CONTEXT.md` and copied to clipboard. In Gemini Task (Folder Mode) just ask directly; on Gemini Web press `Ctrl+V` with `/agy-architect`."*
+  Run `agy-looper pack-context --skeleton` for multi-file repos (saves `.bridge/PROJECT_CONTEXT.md` for Folder Mode + copies redacted context to clipboard), then tell the user: *"Context saved to `.bridge/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task (Folder Mode, or Bridge-Only `.bridge/` folder for `.env` isolation) just ask directly; on Gemini Web press `Ctrl+V` with `/agy-architect`."*
 - **Execute brief** ("kerjain brief", "execute brief", `/bridge-exec`):
   1. Always run `agy-looper pull-brief` (or `python .bridge/run.py pull-brief`)—it **auto-detects Folder Mode** (direct disk edits to `.bridge/EXECUTION_BRIEF.md`) AND Clipboard Mode!
   2. Read **only** `@.bridge/EXECUTION_BRIEF.md`, `@.bridge/STATE.md`, and the named `## Target Files`.

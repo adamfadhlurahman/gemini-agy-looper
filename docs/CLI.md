@@ -51,7 +51,8 @@ Pass `--no-redact` if you explicitly need raw unmasked text in an offline enviro
 
 | Transport | Latency & Setup | Read/Write Flow | Verdict |
 | :--- | :--- | :--- | :--- |
-| **Gemini Task Folder Mode** | Zero copy-paste; requires Gemini Desktop Task connected `Folder` | Gemini reads `.bridge/*` & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` straight to disk; `pull-*` auto-detects via SHA-256 `sync.json` | **Best when available** |
+| **Gemini Task Bridge-Only Folder Mode (Zero-Trust)** | Zero copy-paste + **100% OS-isolated from `.env`/secrets** | Attach only `<project>/.bridge/`; Gemini reads redacted `PROJECT_CONTEXT.md`/`ERROR_PACKET.md`/`REVIEW_PACKET.md` and writes briefs straight back | **Best when `.env` / secrets exist** |
+| **Gemini Task Root Folder Mode** | Zero copy-paste; requires trusting `.geminiignore` inside project root | Gemini reads `.bridge/*` + non-sensitive code & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` straight to disk | **Great for scratch/non-secret repos** |
 | **Local-First + Smart Clipboard** | Instant, works everywhere (Web, Workspace, Linux, SSH) | Natural-language agent triggers with 4-backtick Copy-safe unwrapping | **Universal Default** |
 | **GitHub Repo (Read-Only Context)** | Requires Git remote and push | Useful for inspecting public/connected repos; noisy for debug loops | **Optional complement** |
 | **Google Drive + Symlink** | Sync delays, symlink per project, conflict risk | Web AI cannot write `.bridge/` files back locally | **Not recommended** |

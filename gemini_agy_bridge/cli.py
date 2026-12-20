@@ -42,6 +42,21 @@ BRIDGE_GITIGNORE_ENTRIES = (
     ".bridge/sync.json",
 )
 
+GEMINIIGNORE_ENTRIES = (
+    ".env",
+    ".env.*",
+    "!.env.example",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.keystore",
+    "*credentials*",
+    "*secret*",
+    "id_rsa*",
+    "id_ed25519*",
+)
+
 BRIDGE_TEMPLATE_FILES = (
     "EXECUTION_BRIEF.md",
     "STATE.md",
@@ -197,20 +212,43 @@ def _is_git_repo(target: Path) -> bool:
     return ok and out.strip() == "true"
 
 
-def _ensure_gitignore_entry(target: Path, entry: str = ".bridge/ERROR_PACKET.md") -> bool:
-    """Ensure entry exists in target/.gitignore. Returns True if modified."""
-    gitignore_path = target / ".gitignore"
-    if gitignore_path.exists():
-        existing = gitignore_path.read_text(encoding="utf-8", errors="replace")
+def _ensure_ignore_entry(target: Path, entry: str, filename: str = ".gitignore") -> bool:
+    """Ensure entry exists in target/<filename>. Returns True if modified."""
+    ignore_path = target / filename
+    if ignore_path.exists():
+        existing = ignore_path.read_text(encoding="utf-8", errors="replace")
         lines = [line.strip() for line in existing.splitlines()]
         if entry in lines:
             return False
         prefix = "" if (not existing or existing.endswith("\n")) else "\n"
-        gitignore_path.write_text(f"{existing}{prefix}{entry}\n", encoding="utf-8")
+        ignore_path.write_text(f"{existing}{prefix}{entry}\n", encoding="utf-8")
         return True
 
-    gitignore_path.write_text(f"{entry}\n", encoding="utf-8")
+    ignore_path.write_text(f"{entry}\n", encoding="utf-8")
     return True
+
+
+def _ensure_gitignore_entry(target: Path, entry: str = ".bridge/ERROR_PACKET.md") -> bool:
+    """Backwards-compatible wrapper for .gitignore entry insertion."""
+    return _ensure_ignore_entry(target, entry, ".gitignore")
+
+
+def _find_sensitive_files(target: Path, limit: int = 4) -> list[str]:
+    """Find up to limit sensitive files inside target (skipping IGNORED_DIRS)."""
+    found: list[str] = []
+    for root, dirs, files in os.walk(target):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
+        for fname in sorted(files):
+            rel = (Path(root) / fname).relative_to(target).as_posix()
+            if is_sensitive_path(rel):
+                found.append(rel)
+                if len(found) >= limit:
+                    return found
+        # Cap walk depth to 3 levels to keep doctor instantaneous on huge repos
+        depth = len(Path(root).relative_to(target).parts)
+        if depth >= 3:
+            dirs[:] = []
+    return found
 
 
 def _resolve_agents(raw_agent: str) -> list[str]:
@@ -324,8 +362,13 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     added_ignores: list[str] = []
     for entry in BRIDGE_GITIGNORE_ENTRIES:
-        if _ensure_gitignore_entry(target, entry):
+        if _ensure_ignore_entry(target, entry, ".gitignore"):
             added_ignores.append(entry)
+
+    added_gemini_ignores: list[str] = []
+    for entry in GEMINIIGNORE_ENTRIES:
+        if _ensure_ignore_entry(target, entry, ".geminiignore"):
+            added_gemini_ignores.append(entry)
 
     print(f"Initialized gemini-agy-looper in {target}")
     print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
@@ -337,6 +380,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         )
     if added_ignores:
         print(f"- Added {', '.join(added_ignores)} to {target / '.gitignore'}")
+    if added_gemini_ignores:
+        print(
+            f"- Added {len(added_gemini_ignores)} secret protection pattern(s) to "
+            f"{target / '.geminiignore'}"
+        )
     if shutil.which("agy-looper") is None:
         print(
             "- Global `agy-looper` not on PATH; IDE agents can run `python .bridge/run.py` directly "
@@ -1497,7 +1545,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                         rel_part = rel_part.split(" -> ", 1)[1].strip('"')
                     rel_norm = rel_part.replace("\\", "/").removeprefix("./").rstrip("/")
                     top_dir = rel_norm.split("/", 1)[0]
-                    if rel_norm == ".gitignore" or top_dir in IGNORED_DIRS:
+                    if rel_norm in {".gitignore", ".geminiignore"} or top_dir in IGNORED_DIRS:
                         continue
                     if rel_norm not in planned_targets:
                         drift.append(rel_norm)
@@ -1661,6 +1709,28 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print("[OK] .gitignore bridge exclusions: complete")
     else:
         print(f"[WARN] .gitignore missing: {', '.join(missing_ignores)}")
+
+    geminiignore_path = target / ".geminiignore"
+    if geminiignore_path.exists():
+        g_lines = {
+            line.strip()
+            for line in geminiignore_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        }
+        missing_g = [e for e in (".env", ".env.*", "*.pem", "*.key") if e not in g_lines]
+        if not missing_g:
+            print("[OK] .geminiignore secret exclusions: complete")
+        else:
+            print(f"[WARN] .geminiignore missing core secret rules: {', '.join(missing_g)} (run `init`)")
+    else:
+        print("[WARN] .geminiignore not found (run `init` to exclude .env/keys for Gemini tools)")
+
+    sensitive_files = _find_sensitive_files(target)
+    if sensitive_files:
+        print(
+            f"[INFO] Sensitive file(s) detected ({', '.join(sensitive_files)}): "
+            "for hard OS-level isolation in Gemini Task, attach ONLY the `.bridge/` subfolder "
+            "(not project root), or use Clipboard Mode."
+        )
 
     legacy_dir = target / ".agents" / "workflows"
     legacy_found = [

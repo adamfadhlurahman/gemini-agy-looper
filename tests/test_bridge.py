@@ -102,12 +102,18 @@ class BridgeCLITests(unittest.TestCase):
             for entry in cli.BRIDGE_GITIGNORE_ENTRIES:
                 self.assertEqual(gitignore_lines.count(entry), 1, f"Expected 1 entry for {entry}")
 
-            # Second init does not duplicate .gitignore entries
+            # Second init does not duplicate .gitignore or .geminiignore entries
             rc2 = cli.main(["init", "--target", str(target), "--agent", "agy"])
             self.assertEqual(rc2, 0)
             gitignore_lines_2 = [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()]
             for entry in cli.BRIDGE_GITIGNORE_ENTRIES:
                 self.assertEqual(gitignore_lines_2.count(entry), 1)
+
+            geminiignore = target / ".geminiignore"
+            self.assertTrue(geminiignore.is_file())
+            g_lines = [line.strip() for line in geminiignore.read_text(encoding="utf-8").splitlines()]
+            for entry in cli.GEMINIIGNORE_ENTRIES:
+                self.assertEqual(g_lines.count(entry), 1, f"Expected 1 .geminiignore entry for {entry}")
 
             rc_bad = cli.main(["init", "--target", str(target), "--agent", "unknown_ide"])
             self.assertEqual(rc_bad, 1)
@@ -269,6 +275,7 @@ class BridgeCLITests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             cli.main(["init", "--target", str(target), "--agent", "agy"])
+            (target / ".env").write_text("API_KEY=secret\n", encoding="utf-8")
             buf = []
             with mock.patch("builtins.print", side_effect=lambda *a, **k: buf.append(" ".join(str(x) for x in a))):
                 rc = cli.main(["doctor", "--target", str(target)])
@@ -278,6 +285,8 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("[OK] .bridge/ contract + local runner", out)
             self.assertIn("[OK] IDE agent profiles: agy", out)
             self.assertIn("[OK] .gitignore bridge exclusions: complete", out)
+            self.assertIn("[OK] .geminiignore secret exclusions: complete", out)
+            self.assertIn("attach ONLY the `.bridge/` subfolder", out)
 
     def test_pack_error_captures_staged_and_untracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

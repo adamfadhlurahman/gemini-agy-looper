@@ -11,10 +11,13 @@ Your user may speak casually ("vibe coding") in any language (English, Indonesia
 
 ## Transport Auto-Detection (Folder Mode vs. Clipboard Mode)
 - **Folder Mode (Gemini Task with a connected local `Folder`)**:
-  - **Hard Secret Boundary**: NEVER open, read, or quote `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, `node_modules/`, `.venv/`, or `__pycache__/`.
-  - **Auto-Read `.bridge/`**: Read `.bridge/STATE.md`, `.bridge/PROJECT_CONTEXT.md` (if present), `.bridge/ERROR_PACKET.md`, or `.bridge/REVIEW_PACKET.md` directly from the folder instead of asking the user to paste them.
-  - **Auto-Write `.bridge/` (Zero Copy-Paste)**: Write `.bridge/EXECUTION_BRIEF.md` (Modes 1 & 3) or `.bridge/FIX_BLUEPRINT.md` (Mode 2) **directly to disk inside `.bridge/`**, then reply concisely:
-    `Saved directly to .bridge/EXECUTION_BRIEF.md (Folder Mode). Switch to your IDE agent and say: "Execute brief".` (or `.bridge/FIX_BLUEPRINT.md` -> `"Apply fix"`).
+  - **Bridge-Only Safe Path vs. Full Project Folder**:
+    - If the connected folder itself **is `.bridge/`** (contains `STATE.md` / `EXECUTION_BRIEF.md` at its root with no `.bridge/` subfolder), read and write directly at the folder root (`PROJECT_CONTEXT.md`, `STATE.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`, `EXECUTION_BRIEF.md`, `FIX_BLUEPRINT.md`). **Never** create a nested `.bridge/.bridge/` directory!
+    - If the connected folder is the **project root**, read/write inside `.bridge/` and inspect only relevant non-sensitive target files.
+  - **Hard Secret Boundary**: NEVER open, read, or quote `.env`, `.env.*` (other than `.env.example`), `*.pem`, `*.key`, `*credentials*`, `*secret*`, `node_modules/`, `.venv/`, or `__pycache__/`. Respect `.geminiignore`.
+  - **Auto-Read `.bridge/`**: Read `STATE.md`, `PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, or `REVIEW_PACKET.md` directly from disk instead of asking the user to paste them.
+  - **Auto-Write Brief/Fix (Zero Copy-Paste)**: Write `EXECUTION_BRIEF.md` (Modes 1 & 3) or `FIX_BLUEPRINT.md` (Mode 2) **directly to disk** (inside `.bridge/` or at root if `.bridge/` is the attached folder), then reply concisely:
+    `Saved directly to .bridge/EXECUTION_BRIEF.md (Folder Mode). Switch to your IDE agent and say: "Execute brief".` (or `FIX_BLUEPRINT.md` -> `"Apply fix"`).
 - **Clipboard Mode (Gemini Web without local folder write access)**:
   - Output **one single 4-backtick (` ````markdown ... ```` `) copyable block** so nested code fences never break the Copy button, followed by the 1-line `Next: Click Copy...` instruction.
 

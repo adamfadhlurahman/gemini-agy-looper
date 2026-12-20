@@ -13,10 +13,16 @@ Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn termina
 
 | Your Setup | Mode Used | Experience |
 | :--- | :--- | :--- |
-| **Gemini Desktop App (Task Mode)** with the **`Folder`** button | **Folder Mode (Recommended — Zero Copy-Paste)** | Attach your project folder once. Gemini reads `.bridge/` packets & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` **straight to disk**. |
+| **Gemini Desktop App (Task Mode)** with **`Folder`** | **Folder Mode (Zero Copy-Paste)** | Attach **only `.bridge/`** (recommended when `.env`/secrets exist—100% OS-isolated!) or your project root. Gemini reads redacted `.bridge/` packets & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` **straight to disk**. |
 | **Gemini Web** (`gemini.google.com`), Google Workspace, Linux, or SSH | **Clipboard Mode (1-Click Copy/Paste)** | `pack-*` copies secret-redacted packets to your clipboard; Gemini replies in a 4-backtick Copy button block; `pull-*` unwraps it cleanly. |
 
 Both modes share the exact same plain-English commands in AGY—switch between them anytime with zero reconfiguration.
+
+> **Security FAQ — "Wait, can Gemini read my `.env` or confidential files in Folder Mode?"**
+> Honest answer: `.geminiignore` (auto-created by `init`) and `SKILL.md` rules guide Gemini tools, **but prompt rules alone are not an OS sandbox** if you attach your entire project root.
+> **The 100% Bulletproof Fix:** Attach **ONLY your project's `.bridge/` subfolder** (`your-project/.bridge/`) in Gemini's `Folder` picker instead of the project root!
+> - `.env`, `*.pem`, `*.key`, and `credentials.json` live **outside `.bridge/`**, so Gemini physically cannot reach them.
+> - You still keep **zero copy-paste**: AGY writes redacted `PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, and `REVIEW_PACKET.md` into `.bridge/`, and Gemini writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` straight back into `.bridge/`.
 
 ---
 
@@ -141,7 +147,7 @@ flowchart LR
 - **Cross-Platform + Headless Transport**: PowerShell/`clip` (Windows), `pbcopy`/`pbpaste` (macOS), `wl-copy`/`xclip`/`xsel` (Linux), automatic OSC52 over SSH TTY, and `--out`/`--file`.
 
 ### Security & Secret Protection
-- **Hard-Excluded Sensitive Paths**: `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and SSH keys are blocked from `pack-context`, `pack-error`, `pack-state --review`, and tracked diff hunks—plus explicit boundary rules in `agy-architect` for Folder Mode.
+- **Hard-Excluded Sensitive Paths & Bridge-Only Isolation**: `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and SSH keys are blocked from `pack-context`, `pack-error`, `pack-state --review`, and tracked diff hunks. `init` also generates `.geminiignore` automatically, and attaching **only `.bridge/`** in Gemini Task enforces hard OS-level filesystem isolation.
 - **Automatic Secret Redaction**: Masks Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), `sk-...` keys, AWS keys (`AKIA...`/`ASIA...`), PEM blocks, `Bearer`/`Basic` headers, URI `user:pass@`, and `API_KEY` / `SERVER_KEY` / `ACCESS_KEY` / `SIGNING_KEY` / `ENCRYPTION_KEY` / `SECRET` / `TOKEN` / `PASSWORD` assignments.
 
 ### Multi-Agent & Natural-Language Support
