@@ -7,6 +7,23 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a deterministic `.bridge/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
+> **Tested & Verified:** `0` pip dependencies (pure Python 3.10+ stdlib), `11` subcommands, `16` language skeleton extractors, `27/27` unit tests, CI-verified across Ubuntu & Windows (Python 3.10–3.13).
+
+## Why Developers Switch to `gemini-agy-looper`
+
+| Superpower | What It Solves | How It Works |
+| :--- | :--- | :--- |
+| **Zero-Paste Folder Mode + Web Fallback** | Eliminates manual copy-paste on Gemini Desktop while still supporting Gemini Web & SSH | Auto-detects direct disk writes via `.bridge/sync.json` SHA-256 hashes, with 4-backtick clipboard + OSC52 fallback |
+| **Bulletproof `.bridge/` OS Isolation** | Prevents attached folder LLMs from reading `.env`, keys, or proprietary source | Attach **only `.bridge/`** in Gemini `Folder` Mode—secrets sit outside the sandbox while packets & briefs sync cleanly |
+| **Mechanical 2-Strike Circuit Breaker** | Stops IDE agents from burning 10–15 turns guessing on broken code | `verify` tracks `.bridge/strikes.json`, stops at Strike `2` (`exit 2`), and auto-generates redacted `ERROR_PACKET.md` |
+| **Pre-Edit Snapshot `rollback`** | Lets you experiment without fear—even in folders without `git init` | Every `pull-brief` / `pull-fix` snapshots target files + `STATE.md` to `.bridge/snapshots/latest/` for 1-command undo |
+| **16-Language AST/Regex Skeletons** | Fits whole multi-file architectures inside strict prompt budgets | Compresses `.py` (AST) & `.ts`/`.tsx`/`.js`/`.go`/`.rs`/`.prisma`/`.sql`/`.vue`/`.svelte`/`.java`/`.rb`/`.php` with `~N tokens` telemetry |
+| **Deep Crash & Log Intelligence** | Fixes Windows PowerShell log corruption, untracked blind spots & stale bytecode | Smart UTF-16 BOM decoding, `PYTHONDONTWRITEBYTECODE=1`, `PYTHONPATH=.` normalization, `git diff HEAD` + line-window traceback extraction |
+| **Zero-Trust Secret Redaction** | Stops accidental credential leaks when sending error logs or code snippets | Hard-excludes `.env*`/`*.pem`/`*.key`/`*credentials*` (even in diff hunks) + masks API/AWS/JWT/server/signing keys |
+| **Proactive Post-Build Review Loop** | Guides beginners smoothly after code compiles instead of stopping cold | After `verify` passes, prompts a Fast-Lane tweak or `pack-state --review` into Gemini `Mode 3` + tracks saved turns in `stats` |
+
+Works cleanly across **full-stack web apps, REST/GraphQL backends, CLI tools, data/Python pipelines, database migrations, refactors, and test suites**.
+
 ---
 
 ## Which Mode Should You Use? (Auto-Detected)
@@ -130,26 +147,26 @@ flowchart LR
 ## Complete Feature List
 
 ### Token & Turn Optimization
-- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Task / Web, copyable via `agy-looper skill`) with `agy-bridge` `SKILL.md` (IDE agents) over one shared contract.
-- **Fast Lane vs. Bridge Lane**: Keeps simple 1-file tweaks directly in AGY; delegates multi-file planning, reviews, and stubborn bugs to Gemini.
-- **Mechanical 2-Strike Circuit Breaker (`verify`)**: Parses `## Verification Command` & `## Target Files` from the active brief/blueprint, tracks consecutive failures in `.bridge/strikes.json`, sets `PYTHONDONTWRITEBYTECODE=1` to prevent stale `.pyc` test races, audits target-file drift, and **auto-triggers `pack-error` on Strike 2** (exit code `2`).
-- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to extract classes, functions, docstrings, exports, schemas, and routes for `.py`/`.ts`/`.tsx`/`.js`/`.go`/`.rs`/`.prisma`/`.sql`/`.vue`/`.svelte`/`.java`/`.rb`/`.php`—fitting up to 8 key/dirty files per packet while reporting `~N tokens` (and giving explicit `--files` requests the full remaining character budget).
-- **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Every `pull-brief` / `pull-fix` automatically snapshots existing target files + `STATE.md` inside `.bridge/snapshots/latest/`, so *"Undo last brief"* restores pre-edit files in one command even without Git.
-- **Cross-Platform Command Normalization**: Leading Unix-style env vars (`PYTHONPATH=. pytest`, `NODE_ENV=test npm test`) in `## Verification Command` are extracted automatically so briefs run identically on Windows and Linux.
-- **Proactive Next-Step Handoff**: `verify` and IDE agent skills guide beginners to either refine locally or run `pack-state --review` (`Mode 3` in Gemini) instead of stopping silently after a build.
+- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Task / Web, copyable via `agy-looper skill`) with `agy-bridge` `SKILL.md` (IDE agents) over one shared contract, with 3 Gemini modes (**Plan**, **Root-Cause Debug**, **Review & Iterate**).
+- **Fast Lane vs. Bridge Lane**: Keeps simple 1-file tweaks directly in AGY; delegates multi-file architecture, post-build reviews, and stubborn bugs to Gemini.
+- **Mechanical 2-Strike Circuit Breaker (`verify`)**: Parses `## Verification Command` & `## Target Files` from the active brief/blueprint, tracks consecutive failures in `.bridge/strikes.json`, sets `PYTHONDONTWRITEBYTECODE=1` to prevent stale `.pyc` test races, warns on out-of-scope file drift and bloated `STATE.md` (`> 45` lines), and **auto-triggers `pack-error` on Strike 2** (exit code `2`).
+- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to extract classes, functions, docstrings, exports, schemas, and routes across **16 file types** (`.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.go`, `.rs`, `.prisma`, `.sql`, `.vue`, `.svelte`, `.java`, `.rb`, `.php`)—fitting up to 8 key/dirty files per packet while reporting `~N tokens` (and dedicating the full remaining character budget to explicit `--files`).
+- **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Every `pull-brief` / `pull-fix` automatically snapshots existing target files + `STATE.md` inside `.bridge/snapshots/latest/`, so *"Undo last brief"* restores pre-edit files in one command even without Git (`rollback --list` inspects saved snapshots).
+- **Cross-Platform Command Normalization**: Leading Unix-style env vars (`PYTHONPATH=. pytest`, `NODE_ENV=test npm test`) in `## Verification Command` are extracted into `env` automatically so briefs execute identically on Windows `cmd.exe`/PowerShell and Linux/macOS.
+- **Proactive Next-Step Handoff (`pack-state --review`)**: `verify` and IDE agent skills prompt beginners to refine small edits locally or run `pack-state --review` (`.bridge/REVIEW_PACKET.md`) into Gemini `Mode 3` instead of stopping silently after a green build.
 - **Local ROI Metrics (`stats`)**: Tracks briefs pulled, fixes applied, verifications, 2-strike breakers triggered, secrets redacted, and estimated turns avoided inside `.bridge/metrics.json` (100% local, zero network telemetry).
 - **KV-Cache Guard**: Keeps `GEMINI.md` / `CLAUDE.md` static and enforces a `< 25`-line rule file (`.agents/rules/bridge-cache-guard.md`).
 
-### Zero-Dependency CLI & Dual-Transport (`agy-looper`)
-- **Pure Python 3.10+ Stdlib**: Zero external `pip` packages (`dependencies = []`).
+### Zero-Dependency CLI & Dual-Transport (`11` Subcommands)
+- **Pure Python 3.10+ Stdlib**: Zero external `pip` packages (`dependencies = []`)—runs offline, inside corporate sandboxes, and without virtualenvs if Python is present.
 - **Zero-Copy-Paste Folder Mode + Classic Clipboard Mode**: `pull-brief` / `pull-fix` track SHA-256 hashes in `.bridge/sync.json` so direct disk edits from **Gemini Task (`Folder`)** are auto-accepted without losing clipboard fallback (`--disk` and `--file` also supported).
 - **Self-Contained `.bridge/run.py` Launcher**: Every `init` drops a local runner so IDE agents never burn turns on `command not found` even without `pipx` or `uv`.
-- **Complete Failure Capture (`pack-error`)**: Reads UTF-8 and Windows PowerShell UTF-16 BOM logs, sets a **60s default timeout** on `--cmd`, merges staged + unstaged diffs (`git diff HEAD`), discovers nested untracked files, and extracts line-windowed traceback files (plus entry-point fallback in non-git folders).
-- **Environment Diagnostics (`doctor`)**: Audits Python, CLI paths, clipboard backend, Git status, `.bridge/` health, installed IDE profiles, legacy deprecated workflows, and `.gitignore` exclusions.
+- **Complete Failure Capture (`pack-error`)**: Automatically decodes UTF-8 and Windows PowerShell UTF-16 LE/BE BOM logs, sets a **60s default timeout** on `--cmd`, merges staged + unstaged diffs (`git diff HEAD`), discovers nested untracked files (`git ls-files --others`), and extracts line-windowed traceback files (plus entry-point fallback in non-git folders).
+- **Environment Diagnostics (`doctor`)**: Audits Python, CLI paths, clipboard backend, Git status, `.bridge/` health, `STATE.md` line count, installed IDE profiles, legacy deprecated workflows, and `.gitignore` exclusions.
 - **Cross-Platform + Headless Transport**: PowerShell/`clip` (Windows), `pbcopy`/`pbpaste` (macOS), `wl-copy`/`xclip`/`xsel` (Linux), automatic OSC52 over SSH TTY, and `--out`/`--file`.
 
 ### Security & Secret Protection
-- **Hard-Excluded Sensitive Paths & Bridge-Only Isolation**: `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and SSH keys are blocked from `pack-context`, `pack-error`, `pack-state --review`, and tracked diff hunks. `init` also generates `.geminiignore` automatically, and attaching **only `.bridge/`** in Gemini Task enforces hard OS-level filesystem isolation.
+- **Hard-Excluded Sensitive Paths & Bridge-Only Isolation**: `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and SSH keys (`id_rsa`, `id_ed25519`) are blocked from `pack-context`, `pack-error`, `pack-state --review`, and tracked diff hunks. `init` also generates `.geminiignore` automatically, and attaching **only `.bridge/`** in Gemini Task enforces hard OS-level filesystem isolation.
 - **Automatic Secret Redaction**: Masks Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), `sk-...` keys, AWS keys (`AKIA...`/`ASIA...`), PEM blocks, `Bearer`/`Basic` headers, URI `user:pass@`, and `API_KEY` / `SERVER_KEY` / `ACCESS_KEY` / `SIGNING_KEY` / `ENCRYPTION_KEY` / `SECRET` / `TOKEN` / `PASSWORD` assignments.
 
 ### Multi-Agent & Natural-Language Support
@@ -172,12 +189,16 @@ flowchart LR
 
 ## How It Compares
 
-| Approach | Zero API Keys & MCP Bloat? | Zero-Paste Folder Mode? | Mechanical 2-Strike Breaker? | Secret Redaction? | Post-Build Review Loop? |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`gemini-agy-looper`** | **Yes** (stdlib CLI + `.bridge/`) | **Yes** (Gemini Task `Folder` + Web fallback) | **Yes** (`verify` exits `2` + `pack-error`) | **Yes** (`.env` excluded + regex) | **Yes** (`pack-state --review` + Mode 3) |
-| **MCP Cloud Bridges** | Requires MCP server + keys | No | Usually no | Varies | No |
-| **Repo Packers (`repomix`)** | Yes | No | No | Basic / optional | No |
-| **Raw Copy-Paste** | Yes | No | No | No | No |
+| Capability | `gemini-agy-looper` | MCP Cloud Bridges | Repo Packers (`repomix`) | Raw Copy-Paste |
+| :--- | :--- | :--- | :--- | :--- |
+| **Zero API Keys & MCP Schema Bloat** | **Yes** (stdlib CLI + `.bridge/`) | Needs server + keys | Yes | Yes |
+| **Zero-Paste Folder Mode + Web Fallback** | **Yes** (`.bridge/sync.json` + OSC52) | No | No | No |
+| **OS-Isolated `.bridge/` Secret Boundary** | **Yes** (attach `.bridge/` only) | No | No | No |
+| **Mechanical 2-Strike Circuit Breaker** | **Yes** (`verify` exits `2` + `pack-error`) | Usually no | No | No |
+| **16-Language AST / Regex Skeletons** | **Yes** (`--skeleton` + token count) | Varies | Token dump / partial | No |
+| **Pre-Edit Snapshot `rollback` (No Git Needed)** | **Yes** (`.bridge/snapshots/latest/`) | No | No | No |
+| **Hard `.env` Exclusion + Token Redaction** | **Yes** (file + hunk + regex) | Varies | Basic / optional | No |
+| **Post-Build Review & Handoff Loop** | **Yes** (`pack-state --review` + `Mode 3`) | No | No | No |
 
 ---
 
