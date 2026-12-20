@@ -5,82 +5,92 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20(stdlib%20only)-brightgreen.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** pairs **Gemini Task / Gemini Web** (your architect and root-cause debugger) with **AGY** (or Claude Code / Cursor / Codex) over a deterministic `.bridge/` contract—supporting **both** **Zero-Copy-Paste Folder Mode** (Gemini Desktop Task connected folders) and **1-Click Clipboard Mode** (Gemini Web)—with **zero MCP bloat**, **zero extra API keys**, and **zero third-party pip dependencies**.
+Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a deterministic `.bridge/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
 ---
 
-## Two Ways to Loop (Auto-Detected)
+## Which Mode Should You Use? (Auto-Detected)
 
-| Mode | Where to Use | How Context / Briefs Move |
+| Your Setup | Mode Used | Experience |
 | :--- | :--- | :--- |
-| **Folder Mode (Zero Copy-Paste)** | **Gemini Desktop App (Task Mode)** with your project `Folder` attached | Gemini reads `.bridge/STATE.md`, `PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md` and writes `.bridge/EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` **straight to disk**. `pull-brief` / `pull-fix` auto-detect disk updates! |
-| **Clipboard Mode (Classic Web)** | **Gemini Web** (`gemini.google.com`) or headless/remote SSH | `pack-*` copies redacted packets to clipboard; Gemini replies in a 4-backtick copy-safe block; `pull-*` unwraps your clipboard cleanly. |
+| **Gemini Desktop App (Task Mode)** with the **`Folder`** button | **Folder Mode (Recommended — Zero Copy-Paste)** | Attach your project folder once. Gemini reads `.bridge/` packets & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` **straight to disk**. |
+| **Gemini Web** (`gemini.google.com`), Google Workspace, Linux, or SSH | **Clipboard Mode (1-Click Copy/Paste)** | `pack-*` copies secret-redacted packets to your clipboard; Gemini replies in a 4-backtick Copy button block; `pull-*` unwraps it cleanly. |
+
+Both modes share the exact same plain-English commands in AGY—switch between them anytime with zero reconfiguration.
 
 ---
 
-## Step-by-Step Practical Guide: The Gemini -> AGY -> Gemini Loop
+## The Optimal Workflow: Step-by-Step (Beginner Friendly)
 
-Follow this exact loop when building or debugging a project. Total setup takes under 2 minutes.
+Total one-time setup takes under **2 minutes**. You never have to memorize terminal commands—just speak normally to AGY.
 
 ### Step 0: One-Time Setup
 
-1. **Install & initialize via 1 prompt inside AGY** (open your project folder in Antigravity, Claude Code, or Cursor and paste this):
+1. **Install & initialize with 1 prompt inside AGY** (open your project folder in Antigravity, Claude Code, or Cursor and paste this):
    > *"Install `https://github.com/adamfadhlurahman/gemini-agy-looper.git` globally (use `pipx` or `uv` if available, otherwise run `pip install --no-deps git+https://github.com/adamfadhlurahman/gemini-agy-looper.git` or clone into `~/.tools/gemini-agy-looper` — never inside this project folder) and initialize it in this project."*
-   *(Prefer manual CLI commands? See [docs/CLI.md](docs/CLI.md). Initialization creates `.bridge/run.py` locally, so AGY never gets `command not found` even without `pipx`.)*
-2. **Load the Architect Skill in Gemini Web** *(even faster via CLI)*:
-   - Run `agy-looper skill` (or tell AGY *"Copy the Gemini architect skill to my clipboard"*) to put `SKILL.md` straight on your clipboard.
-   - Open [gemini.google.com](https://gemini.google.com) -> **Customize -> Skills** and import/paste `agy-architect` (using [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md)).
-   - **No Skills menu on your account?** Create a **Custom Gem** (or open a fresh Gemini chat) and paste it as instructions.
+   *(Prefer manual commands? See [docs/CLI.md](docs/CLI.md). Every initialized project also gets `.bridge/run.py`, so AGY never fails with `command not found`.)*
+2. **Add the Architect Skill to Gemini**:
+   - Tell AGY: *"Copy the Gemini architect skill to my clipboard"* (or run `agy-looper skill`).
+   - Open Gemini -> **Customize -> Skills**, create/import `agy-architect`, and paste (`Ctrl+V`).
+   - **Don't see a Skills menu?** Create a **Custom Gem** (or open a fresh Gemini chat) and paste [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) as instructions.
 
 ---
 
-### Step 1: Plan in Gemini Web (Architect Phase)
+### Step 1: Plan Your Build in Gemini (Architect Phase)
 
-- **For a brand-new project or feature**, prompt Gemini directly (if using **Gemini Desktop Task**, click **Folder** and attach your project folder first!):
-  > `/agy-architect Build a personal finance tracker with dark mode, split-bill calculation, unit tests, and CSV export.`
-- **For an existing codebase**, first tell AGY:
-  > *"Prepare project context for Gemini."*
-  AGY runs `pack-context --skeleton`, writes `.bridge/PROJECT_CONTEXT.md`, and copies your redacted repo tree + `STATE.md` + AST skeletons to clipboard. In **Folder Mode**, Gemini reads it directly; on **Gemini Web**, press `Ctrl+V`.
-- **Output:** In **Folder Mode**, Gemini writes `.bridge/EXECUTION_BRIEF.md` straight to disk. On **Gemini Web**, click **Copy** on the 4-backtick brief block (`< 1,500` tokens).
-
----
-
-### Step 2: Execute in AGY (Build + Verify Phase)
-
-1. Switch to **AGY** (recommended: **Orchestrator / Flash** mode so you don't burn flagship reasoning quota on an already-planned brief).
-2. Say in plain English (or run `/bridge-exec`):
-   > *"Execute brief"* (or *"Execute this brief from my clipboard"*)
-3. **What AGY does automatically:**
-   - Runs `pull-brief` (auto-accepts Folder Mode disk edits to `.bridge/EXECUTION_BRIEF.md`, or unwraps your clipboard).
-   - Reads and edits **only** the target files listed in the brief (skipping exploratory repo scans).
-   - Updates `.bridge/STATE.md` (`<= 40` lines) while leaving `GEMINI.md` / `CLAUDE.md` untouched to preserve prompt KV cache.
-   - Runs **`agy-looper verify`**, which executes `## Verification Command`, checks for unplanned file edits outside `## Target Files`, and enforces the 2-Strike Circuit Breaker mechanically.
-4. **If tests pass:** You're done! For tiny follow-up tweaks (*"make the button blue"*, *"fix typo"*), stay directly in **AGY (Fast Lane)**—no need to go back to Gemini Web.
+- **New project from scratch:**
+  - *(Folder Mode)* Click **Folder** in Gemini and attach your project folder.
+  - Type what you want to build:
+    > `/agy-architect Build a personal finance tracker with dark mode, split-bill math, unit tests, and CSV export.`
+- **Existing project:**
+  - First tell AGY: *"Prepare project context for Gemini."*
+  - AGY generates a compact repo tree + AST/signature skeletons (secrets redacted), writes `.bridge/PROJECT_CONTEXT.md`, and copies it to your clipboard.
+  - In **Folder Mode**, just ask Gemini directly (it reads `.bridge/PROJECT_CONTEXT.md`). In **Web Mode**, press `Ctrl+V` before your prompt.
+- **Result:**
+  - **Folder Mode:** Gemini writes `.bridge/EXECUTION_BRIEF.md` straight into your project folder.
+  - **Web Mode:** Gemini outputs a single 4-backtick brief block (`< 1,500` tokens). Click **Copy**.
 
 ---
 
-### Step 3: 2-Strike Escalation -> Back to Gemini Web (Fix Phase)
+### Step 2: Build & Auto-Verify in AGY (Execution Phase)
 
-1. **If verification fails 2 times in a row**, **`agy-looper verify` mechanically stops the loop** (exit code `2`) instead of letting the agent waste 8–15 turns guessing.
-2. It saves UTF-8 output to `.bridge/last_run.log` and automatically triggers `pack-error`, which:
-   - Captures the last 60 lines of the failure log + `git status -s` + `git diff HEAD` (staged & unstaged) + untracked file excerpts + `.bridge/STATE.md`.
-   - Hard-excludes `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and masks API keys/tokens before copying to your clipboard (`<= 6,000` chars).
-3. AGY tells you to paste (`Ctrl+V`) into **Gemini Web** (`Fix mode`).
-4. Gemini reads the exact root cause and outputs a concise `FIX_BLUEPRINT.md` (`< 1,000` tokens). Click **Copy**.
-5. Switch back to **AGY** and say (or run `/bridge-fix`):
-   > *"Apply this fix from my clipboard."*
-   AGY unwraps `.bridge/FIX_BLUEPRINT.md`, applies the exact patch, updates `STATE.md`, and re-runs verification until green.
+1. Switch to **AGY** (tip: pick **Orchestrator** or **Flash** mode—the heavy architecture work is already done in the brief).
+2. Say simply:
+   > *"Execute brief"* (or run `/bridge-exec`)
+3. **What happens automatically:**
+   - `agy-looper pull-brief` detects whether Gemini wrote directly to `.bridge/EXECUTION_BRIEF.md` (**Folder Mode**) or copied to your clipboard (**Web Mode**).
+   - AGY edits **only** the listed `## Target Files` and updates `.bridge/STATE.md` (`<= 40` lines), leaving `GEMINI.md` / `CLAUDE.md` untouched to preserve prompt KV cache.
+   - AGY runs **`agy-looper verify`**, which executes `## Verification Command`, catches out-of-scope file edits, and enforces the **2-Strike Circuit Breaker** mechanically.
+
+> **Fast Lane Rule (Save Even More Time):** For tiny tweaks (*"make the button blue"*, *"fix typo"*), don't go back to Gemini—just ask **AGY** directly. The 2-Strike Circuit Breaker still protects you automatically.
 
 ---
 
-### Step 4: Review, Revise, or Clean Handoff
+### Step 3: 2-Strike Auto-Stop -> Root-Cause Fix in Gemini (Debug Phase)
 
-After AGY finishes a build, it proactively offers you two choices so you never get stuck guessing what to do next:
-- **Small visual/copy tweaks:** Stay in AGY and describe the tweak right there (**Fast Lane**).
-- **Review the whole result or plan a bigger revision with Gemini Web:** Tell AGY:
-  > *"Siapkan review untuk Gemini"* (or *"Prepare review for Gemini"*)
-  AGY runs `pack-state --review` to copy your `STATE.md`, diff summary, and changed-file skeletons (secrets redacted) straight to your clipboard. Paste (`Ctrl+V`) into Gemini Web -> get feedback or a fresh `EXECUTION_BRIEF.md` -> continue the loop seamlessly.
-- **Starting a fresh chat:** Say *"Pack state for handoff"* to resume cleanly with zero repo re-scanning.
+If verification fails **2 times in a row** on the same issue, **`agy-looper verify` stops automatically (exit code `2`)** instead of burning 8–15 turns guessing:
+
+1. It saves clean UTF-8 logs to `.bridge/last_run.log`, extracts git diffs + untracked code + traceback file line-windows, hard-excludes `.env`/keys, masks secrets, writes `.bridge/ERROR_PACKET.md`, and copies it to your clipboard.
+2. Switch back to **Gemini**:
+   - **Folder Mode:** Type *"Fix the error in `.bridge/ERROR_PACKET.md`"*. Gemini reads it and writes `.bridge/FIX_BLUEPRINT.md` straight to disk.
+   - **Web Mode:** Press `Ctrl+V`, then click **Copy** on the 4-backtick fix blueprint (`< 1,000` tokens).
+3. Switch to **AGY** and say:
+   > *"Apply fix"* (or run `/bridge-fix`)
+   AGY patches only the target files and re-runs `verify` until green.
+
+---
+
+### Step 4: Proactive Review, Revisions & Clean Handoff
+
+Once tests pass, AGY doesn't leave beginners guessing what to do next—it proactively offers two clear options:
+
+- **Tiny polish / copy change (Fast Lane):** Ask AGY right in the same chat.
+- **Full review or bigger revision with Gemini:** Tell AGY:
+  > *"Prepare review for Gemini"* *(Indonesian `"siapkan review untuk Gemini"` also works)*
+  AGY runs `pack-state --review`, saving `.bridge/REVIEW_PACKET.md` (with `STATE.md`, diff stats, and redacted skeletons of changed files) and copying it to your clipboard.
+  - **Folder Mode:** Tell Gemini *"Review `.bridge/REVIEW_PACKET.md` and suggest improvements"*.
+  - **Web Mode:** Press `Ctrl+V` in Gemini and write your feedback.
+- **Long session reset:** Say *"Pack state for handoff"* before opening a fresh chat so the next session resumes cleanly with zero re-scanning.
 
 ---
 
@@ -88,53 +98,55 @@ After AGY finishes a build, it proactively offers you two choices so you never g
 
 ```mermaid
 flowchart LR
-    CTX["pack-context<br/>(Tree + Entry Files, Redacted)"] -->|"Paste once"| WEB["Gemini Web<br/>(/agy-architect)"]
-    WEB -->|"pull-brief<br/>(Auto-unwraps markdown)"| BRIEF[".bridge/EXECUTION_BRIEF.md"]
-    BRIEF -->|"/bridge-exec"| IDE["IDE Agent<br/>(agy-bridge SKILL.md)"]
+    CTX["pack-context --skeleton<br/>(.bridge/PROJECT_CONTEXT.md + Clipboard)"] -->|"Folder read OR Ctrl+V"| GEM["Gemini<br/>(/agy-architect)"]
+    GEM -->|"Folder write OR Copy -> pull-brief"| BRIEF[".bridge/EXECUTION_BRIEF.md"]
+    BRIEF -->|"/bridge-exec"| IDE["IDE Agent<br/>(agy-bridge Skill)"]
     IDE -->|"Updates (<= 40 lines)"| STATE[".bridge/STATE.md"]
-    IDE -->|"2 consecutive fails<br/>pack-error (Redacted)"| ERR[".bridge/ERROR_PACKET.md<br/>(<= 6,000 chars + Clipboard)"]
-    ERR -->|"Paste into Gemini"| WEB
-    WEB -->|"pull-fix"| FIX[".bridge/FIX_BLUEPRINT.md"]
+    IDE -->|"agy-looper verify PASS"| REV["pack-state --review<br/>(.bridge/REVIEW_PACKET.md)"]
+    REV -->|"Optional iteration"| GEM
+    IDE -->|"2 consecutive fails<br/>Auto pack-error (Redacted)"| ERR[".bridge/ERROR_PACKET.md<br/>(<= 6,000 chars + Clipboard)"]
+    ERR -->|"Folder read OR Ctrl+V"| GEM
+    GEM -->|"Folder write OR Copy -> pull-fix"| FIX[".bridge/FIX_BLUEPRINT.md"]
     FIX -->|"/bridge-fix"| IDE
 ```
 
-| File | Purpose | Size / Git Behavior |
+| File | Role | Notes |
 | :--- | :--- | :--- |
-| `.bridge/EXECUTION_BRIEF.md` | Scoped goal, target files, contracts, constraints, test command | Capped at `< 1,500` tokens from Gemini |
+| `.bridge/EXECUTION_BRIEF.md` | Goal, target files, contracts, constraints, test command | Capped at `< 1,500` tokens |
 | `.bridge/STATE.md` | Rolling progress ledger (`Completed`, `Key Files`, `Decisions`, `Next`) | Hard-capped at `<= 40` lines |
-| `.bridge/ERROR_PACKET.md` | Redacted log tail, git status, diff, untracked code, state | Capped at `<= 6,000` chars (gitignored) |
-| `.bridge/FIX_BLUEPRINT.md` | Root cause diagnosis, line-level patch steps, verification command | Capped at `< 1,000` tokens from Gemini |
+| `.bridge/ERROR_PACKET.md` | Redacted log tail, git diff, untracked & traceback source windows | Capped at `<= 6,000` chars (gitignored) |
+| `.bridge/FIX_BLUEPRINT.md` | Root cause diagnosis, line-level patch instructions, test command | Capped at `< 1,000` tokens |
+| `.bridge/PROJECT_CONTEXT.md` | Auto-saved redacted tree + AST skeletons for Folder Mode | Capped at `<= 8,000` chars (gitignored) |
+| `.bridge/REVIEW_PACKET.md` | Auto-saved post-build `STATE.md` + diff stat + changed skeletons | Capped at `<= 6,000` chars (gitignored) |
 
 ---
 
 ## Complete Feature List
 
 ### Token & Turn Optimization
-- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Web, copyable via `agy-looper skill`) with `agy-bridge` `SKILL.md` (IDE agents) so both sides speak the exact same 4-file contract.
-- **Fast Lane vs. Bridge Lane**: Simple 1–2 file tweaks execute directly in AGY; complex builds and web-research tasks plan in Gemini first.
-- **Mechanical 2-Strike Circuit Breaker (`verify`)**: Reads `## Verification Command` & `## Target Files` from the active brief/blueprint, tracks consecutive failures in `.bridge/strikes.json`, audits scope drift against `git status`, and **auto-triggers `pack-error` on Strike 2** (exit code `2`).
-- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to condense `.py`/`.ts`/`.tsx`/`.js`/`.go`/`.rs` files into classes, functions, docstrings, and routes—fitting up to 8 key/dirty files per packet while printing `~N tokens` estimates.
-- **Local ROI Metrics (`stats`)**: Tracks briefs executed, fixes applied, verifications, 2-strike breakers triggered, secrets redacted, and estimated turns saved in `.bridge/metrics.json` (100% local, zero telemetry).
-- **KV-Cache Guard**: Keeps `GEMINI.md` / `CLAUDE.md` static and enforces a `< 25`-line rule file (`.agents/rules/bridge-cache-guard.md`) so prompt caches aren't invalidated mid-session.
-- **Bounded Payloads**: `pack-context` defaults to `8,000` chars and `pack-error` to `6,000` chars so pastes stay clean and high-signal.
+- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (Gemini Task / Web, copyable via `agy-looper skill`) with `agy-bridge` `SKILL.md` (IDE agents) over one shared contract.
+- **Fast Lane vs. Bridge Lane**: Keeps simple 1-file tweaks directly in AGY; delegates multi-file planning, reviews, and stubborn bugs to Gemini.
+- **Mechanical 2-Strike Circuit Breaker (`verify`)**: Parses `## Verification Command` & `## Target Files` from the active brief/blueprint, tracks consecutive failures in `.bridge/strikes.json`, sets `PYTHONDONTWRITEBYTECODE=1` to prevent stale `.pyc` test races, audits target-file drift, and **auto-triggers `pack-error` on Strike 2** (exit code `2`).
+- **AST & Multi-Language Skeleton Compression (`pack-context --skeleton`)**: Uses Python `ast` + stdlib regex to extract classes, functions, docstrings, exports, and routes for `.py`/`.ts`/`.tsx`/`.js`/`.go`/`.rs`—fitting up to 8 key/dirty files per packet while reporting `~N tokens`.
+- **Proactive Next-Step Handoff**: `verify` and IDE agent skills guide beginners to either refine locally or run `pack-state --review` (`Mode 3` in Gemini) instead of stopping silently after a build.
+- **Local ROI Metrics (`stats`)**: Tracks briefs pulled, fixes applied, verifications, 2-strike breakers triggered, secrets redacted, and estimated turns avoided inside `.bridge/metrics.json` (100% local, zero network telemetry).
+- **KV-Cache Guard**: Keeps `GEMINI.md` / `CLAUDE.md` static and enforces a `< 25`-line rule file (`.agents/rules/bridge-cache-guard.md`).
 
-### Zero-Dependency CLI & Reliability (`agy-looper`)
-- **Pure Python 3.10+ Stdlib**: Zero external `pip` dependencies (`dependencies = []`). Works in offline or restricted environments.
-- **Self-Contained `.bridge/run.py` Launcher**: Every `init` writes a local fallback runner so IDE agents never waste turns hitting `command not found` even without `pipx` or `uv`.
-- **Smart Entry-Point Auto-Discovery**: When `pack-context` is run without `--files`, it automatically detects common project entry points (`src/`, `app/`, `package.json`, `pyproject.toml`, etc.) alongside the gitignore-aware file tree.
-- **Complete Failure Capture (`pack-error`)**: Collects `--log` tails (handling UTF-8 and Windows PowerShell UTF-16 BOM logs) or runs `--cmd` with a **60s default timeout**, combines `git diff HEAD` (staged + unstaged), discovers nested untracked folders (`git ls-files --others`), and extracts line-windowed source excerpts referenced in tracebacks (with automatic entry-point fallback in non-git folders).
-- **Dual-Transport (`pull-brief` / `pull-fix`)**: Auto-detects direct disk writes in `.bridge/` from **Gemini Desktop Task Folder Mode** (via SHA-256 sync ledger + `--disk` flag) AND unwraps ```` ````markdown ````, ```` ```markdown ````, or plain ```` ``` ```` clipboard blocks from Gemini Web. Also saves `.bridge/PROJECT_CONTEXT.md` and `.bridge/REVIEW_PACKET.md` for zero-paste Folder Mode reads.
-- **Environment Diagnostics (`doctor`)**: Verifies Python version, global/local CLI paths, clipboard backend, Git status, `.bridge/` health, installed IDE profiles, and `.gitignore` protections in one command.
-- **Cross-Platform + Headless Transport**: Auto-detects PowerShell/`clip` (Windows), `pbcopy`/`pbpaste` (macOS), and `wl-copy`/`xclip`/`xsel` (Linux); supports `--osc52` (auto-enabled on SSH TTY) and `--out` / `--file` file fallback.
+### Zero-Dependency CLI & Dual-Transport (`agy-looper`)
+- **Pure Python 3.10+ Stdlib**: Zero external `pip` packages (`dependencies = []`).
+- **Zero-Copy-Paste Folder Mode + Classic Clipboard Mode**: `pull-brief` / `pull-fix` track SHA-256 hashes in `.bridge/sync.json` so direct disk edits from **Gemini Task (`Folder`)** are auto-accepted without losing clipboard fallback (`--disk` and `--file` also supported).
+- **Self-Contained `.bridge/run.py` Launcher**: Every `init` drops a local runner so IDE agents never burn turns on `command not found` even without `pipx` or `uv`.
+- **Complete Failure Capture (`pack-error`)**: Reads UTF-8 and Windows PowerShell UTF-16 BOM logs, sets a **60s default timeout** on `--cmd`, merges staged + unstaged diffs (`git diff HEAD`), discovers nested untracked files, and extracts line-windowed traceback files (plus entry-point fallback in non-git folders).
+- **Environment Diagnostics (`doctor`)**: Audits Python, CLI paths, clipboard backend, Git status, `.bridge/` health, installed IDE profiles, legacy deprecated workflows, and `.gitignore` exclusions.
+- **Cross-Platform + Headless Transport**: PowerShell/`clip` (Windows), `pbcopy`/`pbpaste` (macOS), `wl-copy`/`xclip`/`xsel` (Linux), automatic OSC52 over SSH TTY, and `--out`/`--file`.
 
 ### Security & Secret Protection
-- **Hard-Excluded Sensitive Paths**: `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and SSH keys are never read by `pack-context`, `pack-error` untracked excerpts, or tracked `git diff` hunks.
-- **Automatic Secret Redaction**: Masks Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe keys (`sk-...`), AWS keys (`AKIA...`/`ASIA...`), PEM private keys, `Bearer`/`Basic` auth headers, URI credentials (`user:pass@`), and `API_KEY` / `SERVER_KEY` / `ACCESS_KEY` / `SIGNING_KEY` / `ENCRYPTION_KEY` / `SECRET` / `TOKEN` / `PASSWORD` assignments.
+- **Hard-Excluded Sensitive Paths**: `.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, and SSH keys are blocked from `pack-context`, `pack-error`, `pack-state --review`, and tracked diff hunks—plus explicit boundary rules in `agy-architect` for Folder Mode.
+- **Automatic Secret Redaction**: Masks Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), `sk-...` keys, AWS keys (`AKIA...`/`ASIA...`), PEM blocks, `Bearer`/`Basic` headers, URI `user:pass@`, and `API_KEY` / `SERVER_KEY` / `ACCESS_KEY` / `SIGNING_KEY` / `ENCRYPTION_KEY` / `SECRET` / `TOKEN` / `PASSWORD` assignments.
 
 ### Multi-Agent & Natural-Language Support
-- **4 IDE Targets + `all`**: Generates modern skills, rules, and commands natively (no deprecated `.agents/workflows/` nag in Antigravity) for **Antigravity** (`agy`), **Claude Code** (`claude`), **Cursor** (`cursor`), and **Codex** (`codex`).
-- **Plain-Language + Slash Triggers**: Works via natural phrases (*"Prepare project context for Gemini"*, *"Execute this brief from my clipboard"*, *"Apply this fix from my clipboard"*, *"Check if gemini-agy-looper is ready"*) or `/bridge-context`, `/bridge-exec`, `/bridge-fix`.
-- **Non-Destructive & Git-Safe**: `init` preserves existing files unless `--force` is passed, and appends `.bridge/ERROR_PACKET.md`, `.bridge/last_run.log`, and `.bridge/run.py` to `.gitignore`.
+- **4 IDE Targets + `all`**: Generates modern skills (`SKILL.md`), rules, and commands natively (auto-archiving deprecated `.agents/workflows/` to `.bak`) for **Antigravity** (`agy`), **Claude Code** (`claude`), **Cursor** (`cursor`), and **Codex** (`codex`).
+- **Plain-Language + Slash Triggers**: Supports plain English and Indonesian natural commands alongside `/bridge-context`, `/bridge-exec`, `/bridge-fix`.
 
 ---
 
@@ -142,33 +154,35 @@ flowchart LR
 
 | Pros | Cons / Trade-offs |
 | :--- | :--- |
-| **Zero MCP & token bloat**: No background MCP server injecting dozens of tool schemas into every turn. | **One manual copy-paste step**: Deliberately uses clipboard/`--file` handoff instead of zero-click browser automation (`Ctrl+V` -> Copy -> paste prompt). |
-| **Saves real IDE quota**: Replaces multi-turn repo exploration with 1 brief and stops 10-turn debug spirals at 2 fails. | **Scoped visibility for Gemini Web**: Gemini only sees `STATE.md`, diffs, and selected files—huge monorepos may need an explicit `pack-context --files ...` pass. |
-| **Uses your existing web subscription**: No extra OpenAI/Gemini API billing required. | **Hard character caps (`6k`–`8k` chars)**: Protects token budgets and web paste limits, meaning very verbose logs are tailed to the last 60 lines. |
-| **Safe & ToS-compliant**: No headless browser scraping, session hijacking, or CAPTCHA/ban risk. | **Requires Python 3.10+ locally** (and PowerShell/`pbcopy`/`xclip`/`wl-copy`, or `--osc52`/`--file` over headless SSH). |
-| **Defense-in-depth secret redaction**: Blocks `.env`/key files and masks leaked tokens before anything enters your clipboard. | **Best on multi-file work & stubborn bugs**: Overkill for trivial 1-line UI tweaks (use AGY directly via Fast Lane for those). |
+| **Zero MCP & token bloat**: No always-on MCP server injecting dozens of tool schemas into every turn. | **Manual app switch (or 1 copy-paste on Web)**: Folder Mode removes copy-paste, but you still switch between Gemini and your IDE—intentional to avoid fragile browser scraping and API billing. |
+| **Saves real IDE quota**: Replaces multi-turn repo scans with 1 brief and mechanically halts 10-turn debug spirals at 2 fails. | **Scoped context for Gemini Web**: In Web Mode, Gemini only sees `STATE.md`, diffs, and up to 8 selected/skeleton files (huge monorepos may need `--files ...`). |
+| **Works with your existing Gemini subscription**: No extra API keys or cloud proxy fees needed. | **Character caps (`6k`–`8k` chars)**: Protects prompt budgets and web paste limits; verbose logs are tailed to the last 60 lines. |
+| **Safe & ToS-compliant**: No headless session hijacking, reverse-engineered cookies, or CAPTCHA/ban risk. | **Requires Python 3.10+ locally** (and a desktop clipboard tool, `--osc52`, or Folder Mode/`--file`). |
+| **Defense-in-depth secret safety**: Hard-excludes `.env`/keys and masks leaked tokens before packets ever leave the IDE. | **Overkill for trivial 1-line tweaks**: Keep small fixes directly inside AGY via the **Fast Lane**. |
 
 ---
 
 ## How It Compares
 
-| Approach | Extra API Keys / MCP Bloat? | 2-Strike Loop Breaker? | Secret Redaction? | Works via Web Subscription? |
-| :--- | :--- | :--- | :--- | :--- |
-| **`gemini-agy-looper`** | **No** (Python stdlib + `.bridge/`) | **Yes** (auto `pack-error`) | **Yes** (`.env` excluded + regex) | **Yes** (Gemini Skills / Gem / Chat) |
-| **MCP Cloud Bridges** | Requires MCP server + API key / tunnel | Usually no | Varies | Often API-only |
-| **Repo Packers (`repomix`)** | No | No | Basic / optional | Context packing only (no brief/fix loop) |
-| **Raw Copy-Paste** | No | No (easy to loop 10+ turns) | No (easy to leak `.env`/logs) | Yes, with manual formatting |
+| Approach | Zero API Keys & MCP Bloat? | Zero-Paste Folder Mode? | Mechanical 2-Strike Breaker? | Secret Redaction? | Post-Build Review Loop? |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`gemini-agy-looper`** | **Yes** (stdlib CLI + `.bridge/`) | **Yes** (Gemini Task `Folder` + Web fallback) | **Yes** (`verify` exits `2` + `pack-error`) | **Yes** (`.env` excluded + regex) | **Yes** (`pack-state --review` + Mode 3) |
+| **MCP Cloud Bridges** | Requires MCP server + keys | No | Usually no | Varies | No |
+| **Repo Packers (`repomix`)** | Yes | No | No | Basic / optional | No |
+| **Raw Copy-Paste** | Yes | No | No | No | No |
 
 ---
 
 ## Natural-Language Commands You Can Say in AGY
 
+*(Works in both **Folder Mode** and **Clipboard Mode**—English and Indonesian phrases supported)*
+
 - *"Initialize gemini-agy-looper in this project."*
 - *"Check if gemini-agy-looper is ready."* (runs `doctor`)
-- *"Prepare project context for Gemini."* (packs repo tree + AST skeletons / key files, redacted)
-- *"Execute this brief from my clipboard."* (pulls & unwraps brief, runs `verify`)
-- *"Apply this fix from my clipboard."* (pulls & applies root-cause patch, runs `verify`)
-- *"Siapkan review untuk Gemini."* / *"Prepare review for Gemini."* (runs `pack-state --review` for post-build consultation & revisions)
+- *"Prepare project context for Gemini."* (packs repo tree + AST skeletons, saves `.bridge/PROJECT_CONTEXT.md` + copies to clipboard)
+- *"Execute brief."* (accepts Folder Mode `.bridge/EXECUTION_BRIEF.md` or unwraps clipboard, runs `verify`)
+- *"Apply fix."* (accepts Folder Mode `.bridge/FIX_BLUEPRINT.md` or unwraps clipboard, runs `verify`)
+- *"Prepare review for Gemini."* / *"Siapkan review untuk Gemini."* (runs `pack-state --review` for post-build consultation & revisions)
 - *"Pack state for handoff."* (copies `STATE.md` + `git status` for a fresh chat)
 - *"Show bridge stats."* / *"Copy Gemini skill to clipboard."* (runs `stats` / `skill`)
 

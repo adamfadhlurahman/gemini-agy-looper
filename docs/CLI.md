@@ -35,7 +35,7 @@ Note that `init` writes `.bridge/run.py` into every initialized project, so `pyt
 
 ## Security & Secret Redaction
 
-Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/ERROR_PACKET.md` or copies to your clipboard, the tool hard-excludes sensitive files (`.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, SSH keys) from context/untracked excerpts and tracked diff hunks, and automatically masks:
+Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/PROJECT_CONTEXT.md`, `.bridge/ERROR_PACKET.md`, or `.bridge/REVIEW_PACKET.md`, or copies to your clipboard, the tool hard-excludes sensitive files (`.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, SSH keys) from context/untracked excerpts and tracked diff hunks, and automatically masks:
 - Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe-style keys (`sk-...`), and AWS access keys (`AKIA...` / `ASIA...`)
 - PEM private key blocks (`-----BEGIN ... PRIVATE KEY-----`)
 - `Authorization: Bearer ...` / `Basic ...` headers
@@ -51,12 +51,13 @@ Pass `--no-redact` if you explicitly need raw unmasked text in an offline enviro
 
 | Transport | Latency & Setup | Read/Write Flow | Verdict |
 | :--- | :--- | :--- | :--- |
-| **Local-First + Smart Clipboard** | Instant, offline-ready, works in Git and non-Git folders | Natural-language agent triggers with automatic fence unwrapping | **Default (Recommended)** |
+| **Gemini Task Folder Mode** | Zero copy-paste; requires Gemini Desktop Task connected `Folder` | Gemini reads `.bridge/*` & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` straight to disk; `pull-*` auto-detects via SHA-256 `sync.json` | **Best when available** |
+| **Local-First + Smart Clipboard** | Instant, works everywhere (Web, Workspace, Linux, SSH) | Natural-language agent triggers with 4-backtick Copy-safe unwrapping | **Universal Default** |
 | **GitHub Repo (Read-Only Context)** | Requires Git remote and push | Useful for inspecting public/connected repos; noisy for debug loops | **Optional complement** |
 | **Google Drive + Symlink** | Sync delays, symlink per project, conflict risk | Web AI cannot write `.bridge/` files back locally | **Not recommended** |
 
 ## Troubleshooting
 
 - **`agy-looper: command not found`**: Run `python .bridge/run.py <command>` inside any initialized project, or install globally with `pipx` / `uv`.
-- **`pack-error --cmd` takes too long**: Prefer saving test output to `.bridge/last_run.log` and running `pack-error --log .bridge/last_run.log`, or lower `--timeout 15`.
-- **`pull-brief` or `pull-fix` rejects clipboard content**: Ensure you copied a valid brief/blueprint (`## Goal` / `## Root Cause`), or pass `--force`.
+- **`pack-error --cmd` takes too long**: Prefer running `agy-looper verify` (uses `--timeout 60` and saves `.bridge/last_run.log` automatically), or lower `--timeout 15`.
+- **`pull-brief` or `pull-fix` ignores disk file or rejects clipboard**: If Gemini Task wrote directly to `.bridge/`, pass `--disk` to force accepting the on-disk file; if pasting from Gemini Web, ensure you copied the brief/blueprint block (`## Goal` / `## Root Cause`), or pass `--force`.
