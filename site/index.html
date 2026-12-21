@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gemini-agy-looper | Jembatan Hemat Kuota Gemini &amp; Agen IDE</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%23F8FAB4' stroke='%2324191A' stroke-width='3'/%3E%3Cpath d='M9 3.5H16V28.5H9A5.5 5.5 0 0 1 3.5 23V9A5.5 5.5 0 0 1 9 3.5Z' fill='%23F08787'/%3E%3Cline x1='16' y1='2' x2='16' y2='30' stroke='%2324191A' stroke-width='2.5'/%3E%3C/svg%3E">
+  <meta name="description" content="Hubungkan Gemini (Folder Mode / Web) dengan Antigravity, Claude Code, Cursor, dan Codex lewat kontrak .bridge/exchange/ yang terisolasi, zero dependensi, dengan 2-Strike breaker dan panduan SDLC.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
+
+  <div class="scroll-rail" aria-hidden="true">
+    <div class="scroll-rail__bar" id="scrollRailBar"></div>
+  </div>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="#top" aria-label="Beranda gemini-agy-looper">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+        <span>gemini-agy-looper</span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Navigasi utama">
+        <a href="#workflow">Alur Kerja</a>
+        <a href="#security">Keamanan</a>
+        <a href="#roadmap">Roadmap SDLC</a>
+        <a href="#commands">Perintah</a>
+        <a href="#faq">FAQ</a>
+        <a href="#support">Saweria</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="motion-toggle" id="motionToggle" aria-pressed="false">
+          <span id="motionToggleLabel">Jeda gerak</span>
+        </button>
+        <a class="btn btn-saweria-nav btn-sm" href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">
+          Saweria
+        </a>
+        <a class="btn btn-ink btn-sm header-gh" href="https://github.com/adamfadhlurahman/gemini-agy-looper" target="_blank" rel="noopener noreferrer">
+          GitHub
+        </a>
+        <button type="button" class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="mobileDrawer">
+          Menu
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav id="mobileDrawer" class="mobile-drawer" aria-label="Navigasi seluler" hidden>
+    <a href="#workflow">Alur Kerja</a>
+    <a href="#security">Keamanan &amp; Isolasi</a>
+    <a href="#roadmap">Roadmap SDLC</a>
+    <a href="#commands">Perintah &amp; Instalasi</a>
+    <a href="#faq">FAQ</a>
+    <a href="#support">Dukung di Saweria</a>
+    <div class="mobile-drawer__extra">
+      <button type="button" class="btn btn-secondary" id="mobileMotionToggle" aria-pressed="false">
+        Jeda animasi halaman
+      </button>
+      <a class="btn btn-primary" href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">
+        Traktir di Saweria
+      </a>
+      <a class="btn btn-ink" href="https://github.com/adamfadhlurahman/gemini-agy-looper" target="_blank" rel="noopener noreferrer">
+        Buka Repositori GitHub
+      </a>
+    </div>
+  </nav>
+
+  <main id="main-content">
+    <!-- Hero -->
+    <section id="top" class="hero">
+      <div class="container hero__grid">
+        <div>
+          <h1 class="hero__title">
+            Hentikan kuota IDE habis oleh
+            <span class="hero__swap-wrap">
+              <span class="hero__swap" id="heroSwap">scan repo.</span>
+            </span>
+          </h1>
+          <p class="hero__lead">
+            <strong>gemini-agy-looper</strong> memisahkan peran: Gemini (Desktop Task atau Web) menyusun arsitektur, memandu checklist SDLC, dan mendiagnosis akar error, sementara Antigravity, Claude Code, Cursor, atau Codex hanya mengeksekusi file target lewat kontrak <code>.bridge/exchange/</code> yang terisolasi.
+          </p>
+          <div class="hero__cta">
+            <button type="button" class="btn btn-primary" id="heroCopyInstall">
+              Salin Prompt Instalasi 1-Baris
+            </button>
+            <a class="btn btn-secondary" href="#workflow">
+              Lihat Simulasi Alur
+            </a>
+            <span class="copy-feedback" id="heroCopyStatus" role="status" aria-live="polite"></span>
+          </div>
+          <p class="hero__hint">
+            Tanpa API key tambahan, tanpa server MCP, tanpa dependensi pip (Python 3.10+ stdlib).
+            <a class="hero__saweria-link" href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">Dukung gratis via Saweria</a>
+          </p>
+        </div>
+
+        <div class="transport-stage" aria-label="Pratinjau interaktif dua mode transport">
+          <div class="stage-top">
+            <div class="segmented" role="group" aria-label="Pilih mode transport">
+              <button type="button" data-mode="folder" aria-pressed="true">Folder Mode</button>
+              <button type="button" data-mode="clipboard" aria-pressed="false">Clipboard Mode</button>
+            </div>
+            <span class="stage-step-label" id="stageStepLabel">Langkah 1 / 4</span>
+          </div>
+
+          <div class="flow-track">
+            <div class="flow-node is-active" id="nodeIde">
+              <span class="flow-node__role">Eksekutor</span>
+              <span class="flow-node__name">Agen IDE</span>
+              <span class="flow-node__meta">AGY, Claude, Cursor, Codex</span>
+            </div>
+
+            <div class="flow-seam" aria-hidden="true">
+              <span class="flow-seam__label" id="seamLabel">exchange/</span>
+              <div class="flow-rail">
+                <div class="flow-packet to-right" id="flowPacket"></div>
+              </div>
+            </div>
+
+            <div class="flow-node" id="nodeGemini">
+              <span class="flow-node__role">Arsitek</span>
+              <span class="flow-node__name" id="geminiNodeName">Gemini Task</span>
+              <span class="flow-node__meta" id="geminiNodeMeta">Attach .bridge/exchange/</span>
+            </div>
+          </div>
+
+          <div class="stage-detail" aria-live="polite">
+            <span class="stage-detail__file" id="stageFile">pack-context --skeleton -> .bridge/exchange/PROJECT_CONTEXT.md</span>
+            <p class="stage-detail__text" id="stageDesc">
+              Ringkasan struktur repo, skeleton kode 16 bahasa, dan fase aktif roadmap disalin tanpa file rahasia atau data lokal.
+            </p>
+          </div>
+
+          <div class="stage-steps" role="group" aria-label="Pilih tahap kontrak">
+            <button type="button" class="stage-step-btn" data-step="0" aria-pressed="true">1. Context</button>
+            <button type="button" class="stage-step-btn" data-step="1" aria-pressed="false">2. Brief</button>
+            <button type="button" class="stage-step-btn" data-step="2" aria-pressed="false">3. 2-Strike</button>
+            <button type="button" class="stage-step-btn" data-step="3" aria-pressed="false">4. Review</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verified Facts Bar (strictly real repo numbers, R-17) -->
+    <section class="facts-strip band-dark" aria-label="Fakta teknis repositori">
+      <div class="container">
+        <ul class="facts-strip__list">
+          <li class="facts-strip__item">
+            <span class="facts-strip__value">0 pip deps</span>
+            <span class="facts-strip__label">Python 3.10+ stdlib murni</span>
+          </li>
+          <li class="facts-strip__item">
+            <span class="facts-strip__value">12 perintah</span>
+            <span class="facts-strip__label">init hingga checklist &amp; rollback</span>
+          </li>
+          <li class="facts-strip__item">
+            <span class="facts-strip__value">6 profil SDLC</span>
+            <span class="facts-strip__label">Web, API, CLI, mobile, data, statis</span>
+          </li>
+          <li class="facts-strip__item">
+            <span class="facts-strip__value">16 bahasa</span>
+            <span class="facts-strip__label">Ekstraksi skeleton AST &amp; regex</span>
+          </li>
+          <li class="facts-strip__item">
+            <span class="facts-strip__value">31/31 tes</span>
+            <span class="facts-strip__label">CI Ubuntu &amp; Windows (3.10-3.13)</span>
+          </li>
+          <li class="facts-strip__item">
+            <span class="facts-strip__value">Lisensi MIT</span>
+            <span class="facts-strip__label">v0.3.0 aktif di GitHub</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Sticky Workflow Section -->
+    <section id="workflow" class="section workflow-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2 class="section-title">Dari ide mentah sampai kode hijau tanpa bolak-balik tebak error</h2>
+          <p class="section-lead">
+            Pemula tidak perlu menghafal perintah terminal. Cukup ucapkan instruksi biasa ke AGY, dan gunakan mode <strong>Orchestrator</strong> atau <strong>Flash</strong> saat menjalankan brief yang sudah matang dari Gemini.
+          </p>
+        </div>
+
+        <div class="workflow-grid">
+          <aside class="workflow-aside" aria-label="Indeks alur kerja">
+            <p class="workflow-aside__title">5 tahap siklus looper</p>
+            <ol class="loop-index">
+              <li><button type="button" data-jump="wf-0" class="is-current"><span class="loop-num">00</span> Pasang sekali (2 menit)</button></li>
+              <li><button type="button" data-jump="wf-1"><span class="loop-num">01</span> Rancang di Gemini</button></li>
+              <li><button type="button" data-jump="wf-2"><span class="loop-num">02</span> Eksekusi &amp; verify di IDE</button></li>
+              <li><button type="button" data-jump="wf-3"><span class="loop-num">03</span> Rem otomatis 2-Strike</button></li>
+              <li><button type="button" data-jump="wf-4"><span class="loop-num">04</span> Review, rollback &amp; handoff</button></li>
+            </ol>
+          </aside>
+
+          <div class="workflow-steps">
+            <article id="wf-0" class="wf-step reveal">
+              <span class="wf-step__kicker">TAHAP 00 / SETUP</span>
+              <h3>Pasang sekali lewat satu kalimat di AGY</h3>
+              <p>
+                Perintah <code>init</code> menyiapkan profil agen (<code>agy</code>, <code>claude</code>, <code>cursor</code>, <code>codex</code>), memisahkan <code>.bridge/exchange/</code> dari <code>.bridge/internal/</code>, meninggalkan shim <code>.bridge/run.py</code> agar tidak pernah kena error <em>command not found</em>, serta memigrasikan proyek lama otomatis.
+              </p>
+              <p class="wf-note">
+                Tidak melihat menu <strong>Skills</strong> di <code>gemini.google.com</code>? Buat <strong>Custom Gem</strong> baru (atau buka chat baru) dan tempel isi <code>gemini-skill/agy-architect/SKILL.md</code> sebagai instruksi pembuka.
+              </p>
+            </article>
+
+            <article id="wf-1" class="wf-step reveal">
+              <span class="wf-step__kicker">TAHAP 01 / ARSITEKTUR</span>
+              <h3>Kirim konteks ringkas atau pakai roadmap aktif</h3>
+              <p>
+                Untuk repo yang sudah berjalan, katakan <em>&ldquo;Prepare project context for Gemini&rdquo;</em>. Perintah <code>pack-context --skeleton</code> meringkas kode sumber ke tanda tangan fungsi, kelas, dan skema sehingga muat dalam batas 8.000 karakter. Untuk proyek baru, aktifkan <code>ROADMAP.md</code> agar Gemini memandu fase demi fase.
+              </p>
+              <pre class="wf-snippet"><code># Contoh output .bridge/exchange/PROJECT_CONTEXT.md
+## Repository Tree (my-app)
+## Current State (.bridge/exchange/STATE.md)
+## Active Roadmap Phase (.bridge/exchange/ROADMAP.md)
+## Key Files (AST/regex skeleton, secret &amp; PII redacted)</code></pre>
+            </article>
+
+            <article id="wf-2" class="wf-step reveal">
+              <span class="wf-step__kicker">TAHAP 02 / EKSEKUSI</span>
+              <h3>Satu brief terarah, diverifikasi mekanis</h3>
+              <p>
+                Cukup katakan <em>&ldquo;Execute brief&rdquo;</em>. Perintah <code>pull-brief</code> otomatis mendeteksi apakah Gemini menulis langsung ke disk (<strong>Folder Mode</strong> lewat hash SHA-256 di <code>sync.json</code>) atau menyalin blok 4-backtick ke clipboard (<strong>Web Mode</strong>). Sebelum agen menyentuh kode, snapshot file target otomatis disimpan di <code>.bridge/internal/snapshots/latest/</code>.
+              </p>
+              <p class="wf-note">
+                <strong>Aturan Fast Lane:</strong> untuk revisi kecil 1 file seperti mengubah warna tombol atau memperbaiki typo, langsung minta ke AGY tanpa perlu kembali ke Gemini. Rem 2-Strike tetap aktif menjaga kuota.
+              </p>
+            </article>
+
+            <article id="wf-3" class="wf-step reveal">
+              <span class="wf-step__kicker">TAHAP 03 / CIRCUIT BREAKER</span>
+              <h3>Gagal 2 kali beruntun, berhenti otomatis</h3>
+              <p>
+                Saat pengujian di <code>verify</code> gagal dua kali pada perintah yang sama, eksekutor keluar dengan kode <code>2</code>, membaca log UTF-8 maupun UTF-16 PowerShell, melampirkan diff staged/unstaged, file untracked baru (sambil melewati file ignore), serta jendela baris traceback ke <code>ERROR_PACKET.md</code>.
+              </p>
+
+              <div class="strike-sim" aria-label="Simulator interaktif 2-Strike Circuit Breaker">
+                <div class="strike-sim__head">
+                  <strong>Coba simulasi <code>agy-looper verify</code></strong>
+                  <div class="strike-meter">
+                    <span>Strike:</span>
+                    <span class="strike-pip" id="pip1" aria-hidden="true"></span>
+                    <span class="strike-pip" id="pip2" aria-hidden="true"></span>
+                    <span id="strikeCountText">0/2</span>
+                  </div>
+                </div>
+                <div class="strike-sim__actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="simFailBtn">Simulasikan Test Gagal</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="simPassBtn">Simulasikan Test Lulus</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="simResetBtn">Reset</button>
+                </div>
+                <div class="strike-sim__out" id="strikeSimOut" role="status" aria-live="polite">Status: siap. Klik "Simulasikan Test Gagal" untuk melihat bagaimana circuit breaker menghentikan loop tebak-tebakan.</div>
+              </div>
+            </article>
+
+            <article id="wf-4" class="wf-step reveal">
+              <span class="wf-step__kicker">TAHAP 04 / ITERASI &amp; PEMULIHAN</span>
+              <h3>Arahkan langkah berikutnya, bukan berhenti mendadak</h3>
+              <p>
+                Setelah test hijau, AGY langsung menawarkan dua pilihan: lanjut revisi kecil di tempat (Fast Lane) atau menjalankan <code>pack-state --review</code> untuk membuat <code>REVIEW_PACKET.md</code> dan berkonsultasi ke Gemini <em>Mode 3</em>. Kalau hasil brief kurang pas, <code>rollback</code> mengembalikan file target dan <code>STATE.md</code> dalam satu perintah, bahkan di folder tanpa <code>git init</code>.
+              </p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Isolation Band (Peach) -->
+    <section id="security" class="section security-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2 class="section-title">Keamanan fisik, bukan sekadar janji di prompt</h2>
+          <p class="section-lead">
+            Pilih folder mana yang kamu lampirkan di Gemini Task untuk melihat secara langsung file apa yang terbuka dan apa yang benar-benar terisolasi oleh sistem operasi.
+          </p>
+        </div>
+
+        <div class="boundary-controls" role="group" aria-label="Pilih skenario attach folder">
+          <button type="button" class="tab-btn" data-attach="exchange" aria-pressed="true">Attach .bridge/exchange/ (Disarankan)</button>
+          <button type="button" class="tab-btn" data-attach="bridge" aria-pressed="false">Attach .bridge/ (Lama)</button>
+          <button type="button" class="tab-btn" data-attach="root" aria-pressed="false">Attach Root Proyek</button>
+        </div>
+
+        <div class="boundary-split reveal" id="boundarySplit">
+          <div class="boundary-col">
+            <h3>Terbaca oleh Gemini</h3>
+            <ul class="boundary-list" id="exposedList"></ul>
+          </div>
+          <div class="boundary-col boundary-col--locked">
+            <h3>Tertahan di luar sandbox</h3>
+            <ul class="boundary-list" id="blockedList"></ul>
+          </div>
+          <p class="boundary-verdict" id="boundaryVerdict" role="status" aria-live="polite"></p>
+        </div>
+
+        <!-- Live Client-Side Redaction Sandbox (real regex rules mirroring redactor.py) -->
+        <div class="redactor-box reveal">
+          <div class="redactor-box__head">
+            <h3>Uji langsung filter redaksi <code>redactor.py</code></h3>
+            <span class="cmd-cat">Dijalankan lokal di browser, data tidak dikirim ke mana pun</span>
+          </div>
+          <div class="redactor-presets" role="group" aria-label="Contoh input uji redaksi">
+            <button type="button" class="btn btn-secondary btn-sm" data-preset="secret">API Key &amp; .env</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-preset="pii">Path OS &amp; PII</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-preset="guard">Cek Anti False-Positive</button>
+          </div>
+          <div class="redactor-grid">
+            <div>
+              <label class="field-label" for="redactorInput">Log atau potongan kode mentah</label>
+              <textarea id="redactorInput" class="redactor-input" spellcheck="false"></textarea>
+            </div>
+            <div>
+              <span class="field-label">Hasil siap masuk <code>ERROR_PACKET.md</code></span>
+              <div id="redactorOutput" class="redactor-output" aria-live="polite"></div>
+            </div>
+          </div>
+          <p class="redactor-meta" id="redactorMeta" role="status" aria-live="polite"></p>
+        </div>
+
+        <div class="ignores-row reveal">
+          <div class="ignore-col">
+            <h4>.gitignore</h4>
+            <p>Mengabaikan paket sementara (<code>ERROR_PACKET.md</code>, <code>PROJECT_CONTEXT.md</code>, <code>REVIEW_PACKET.md</code>), <code>.bridge/internal/</code>, dan <code>.bridge/run.py</code>.</p>
+          </div>
+          <div class="ignore-col">
+            <h4>.geminiignore</h4>
+            <p>Memblokir <code>.env*</code>, <code>*.pem</code>, <code>*.key</code>, <code>*credentials*</code>, file data/DB (<code>.csv</code>, <code>.xlsx</code>, <code>.pdf</code>, <code>.db</code>, <code>.sqlite*</code>, <code>.parquet</code>), serta <code>.bridge/internal/</code>.</p>
+          </div>
+          <div class="ignore-col">
+            <h4>.antigravityignore</h4>
+            <p>Mencegah Antigravity membaca ulang <code>snapshots/</code>, <code>last_run.log</code>, dan paket keluar agar kuota tidak terpakai dua kali. Kontrak brief dan <code>STATE.md</code> tetap terbaca.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SDLC Roadmap Builder (Apricot) -->
+    <section id="roadmap" class="section roadmap-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2 class="section-title">Checklist SDLC lengkap tanpa menumpuk token di setiap chat</h2>
+          <p class="section-lead">
+            Pilih profil proyekmu. Gemini dan AGY menerapkan <em>progressive disclosure</em>: hanya fase aktif yang ikut disisipkan ke konteks (maksimal 600 karakter), menjaga fase keamanan dan QA tidak terlewat sebelum deploy.
+          </p>
+        </div>
+
+        <div class="profile-tabs" role="tablist" aria-label="Pilih profil SDLC">
+          <button type="button" class="tab-btn" role="tab" data-profile="web-fullstack" aria-selected="true">web-fullstack</button>
+          <button type="button" class="tab-btn" role="tab" data-profile="api-backend" aria-selected="false">api-backend</button>
+          <button type="button" class="tab-btn" role="tab" data-profile="cli-script" aria-selected="false">cli-script</button>
+          <button type="button" class="tab-btn" role="tab" data-profile="mobile-app" aria-selected="false">mobile-app</button>
+          <button type="button" class="tab-btn" role="tab" data-profile="data-ai" aria-selected="false">data-ai</button>
+          <button type="button" class="tab-btn" role="tab" data-profile="landing-static" aria-selected="false">landing-static</button>
+        </div>
+
+        <div class="roadmap-layout reveal">
+          <div class="roadmap-panel">
+            <div class="roadmap-bar-wrap">
+              <div class="roadmap-bar-head">
+                <span id="roadmapProgressText">Progres: 0/0 (0%)</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="roadmapResetBtn">Reset Checklist</button>
+              </div>
+              <div class="roadmap-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="roadmapProgressBar" aria-label="Progres checklist SDLC">
+                <div class="roadmap-bar__fill" id="roadmapBarFill"></div>
+              </div>
+            </div>
+            <div class="phase-list" id="roadmapPhases"></div>
+          </div>
+
+          <div class="active-preview">
+            <h3>Pratinjau <code>pack-context</code> (Hanya Fase Aktif)</h3>
+            <p class="active-preview__text">
+              Coba centang item di sebelah kiri. Hanya fase pertama yang masih memiliki <code>[ ]</code> yang masuk ke konteks Gemini.
+            </p>
+            <pre id="activePhaseSnippet"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Commands, Install, Comparison & Multi-Agent -->
+    <section id="commands" class="section commands-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2 class="section-title">12 perintah, bisa dipanggil lewat bahasa natural</h2>
+          <p class="section-lead">
+            Cari perintah CLI atau contoh kalimat yang biasa diucapkan ke AGY dalam bahasa Indonesia maupun Inggris.
+          </p>
+        </div>
+
+        <div class="filter-bar">
+          <div class="search-wrap">
+            <label class="field-label" for="cmdSearch">Cari perintah, flag, atau kalimat pemicu</label>
+            <input type="search" id="cmdSearch" class="search-input" placeholder="Contoh: rollback, pii, roadmap, review...">
+          </div>
+          <div class="cat-tabs" role="tablist" aria-label="Filter kategori perintah">
+            <button type="button" class="tab-btn" role="tab" data-cat="all" aria-selected="true">Semua (12)</button>
+            <button type="button" class="tab-btn" role="tab" data-cat="core" aria-selected="false">Siklus Inti</button>
+            <button type="button" class="tab-btn" role="tab" data-cat="safety" aria-selected="false">Keamanan &amp; State</button>
+            <button type="button" class="tab-btn" role="tab" data-cat="setup" aria-selected="false">Setup &amp; Roadmap</button>
+          </div>
+        </div>
+
+        <div class="cmd-grid" id="cmdGrid"></div>
+        <div class="empty-state" id="cmdEmpty" hidden>
+          <p id="cmdEmptyText">Tidak ada perintah yang cocok.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="cmdClearBtn">Hapus Filter</button>
+        </div>
+
+        <!-- Install Options -->
+        <div class="install-block reveal">
+          <h3>Opsi instalasi</h3>
+          <div class="cat-tabs" role="tablist" aria-label="Pilih metode instalasi">
+            <button type="button" class="tab-btn" role="tab" data-install="prompt" aria-selected="true">1-Prompt di AGY</button>
+            <button type="button" class="tab-btn" role="tab" data-install="pipx" aria-selected="false">pipx</button>
+            <button type="button" class="tab-btn" role="tab" data-install="uv" aria-selected="false">uv</button>
+            <button type="button" class="tab-btn" role="tab" data-install="clone" aria-selected="false">Clone Lokal</button>
+            <button type="button" class="tab-btn" role="tab" data-install="upgrade" aria-selected="false">Upgrade v0.2 -> v0.3</button>
+          </div>
+          <div class="install-panel">
+            <pre id="installCode"></pre>
+            <div class="install-panel__foot">
+              <span id="installNote"></span>
+              <button type="button" class="btn btn-primary btn-sm" id="copyInstallTabBtn">Salin</button>
+            </div>
+          </div>
+          <p class="copy-feedback" id="installCopyStatus" role="status" aria-live="polite"></p>
+        </div>
+
+        <!-- Comparison & Honest Pros/Cons -->
+        <div class="compare-wrap reveal">
+          <h3>Perbandingan jujur dengan pendekatan lain</h3>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Kemampuan</th>
+                  <th scope="col">gemini-agy-looper</th>
+                  <th scope="col">Bridge MCP Cloud</th>
+                  <th scope="col">Repo Packer</th>
+                  <th scope="col">Copy-Paste Manual</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Tanpa API key &amp; skema MCP selalu aktif</td>
+                  <td class="is-looper">Ya (stdlib CLI)</td>
+                  <td>Butuh server &amp; key</td>
+                  <td>Ya</td>
+                  <td>Ya</td>
+                </tr>
+                <tr>
+                  <td>Folder Mode tanpa copy-paste + fallback Web</td>
+                  <td class="is-looper">Ya (sync.json + OSC52)</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                </tr>
+                <tr>
+                  <td>Isolasi fisik <code>exchange/</code> vs <code>internal/</code></td>
+                  <td class="is-looper">Ya</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                </tr>
+                <tr>
+                  <td>Auto <code>.gitignore</code> / <code>.geminiignore</code> / <code>.antigravityignore</code></td>
+                  <td class="is-looper">Ya (init + doctor)</td>
+                  <td>Tidak</td>
+                  <td>Sebagian</td>
+                  <td>Tidak</td>
+                </tr>
+                <tr>
+                  <td>Roadmap SDLC 6 profil (fase aktif saja)</td>
+                  <td class="is-looper">Ya (checklist)</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                </tr>
+                <tr>
+                  <td>Rem mekanis 2-Strike Circuit Breaker</td>
+                  <td class="is-looper">Ya (verify exit 2)</td>
+                  <td>Umumnya tidak</td>
+                  <td>Tidak</td>
+                  <td>Tidak</td>
+                </tr>
+                <tr>
+                  <td>Hard-exclude file data + masking path OS &amp; PII</td>
+                  <td class="is-looper">Ya</td>
+                  <td>Bervariasi</td>
+                  <td>Dasar / opsional</td>
+                  <td>Tidak</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="pros-cons">
+            <div class="pc-col pc-col--pros">
+              <h4>Kelebihan utama</h4>
+              <ul>
+                <li>Nol bloat MCP dan nol dependensi eksternal, bisa jalan di lingkungan offline.</li>
+                <li>Menghentikan spiral debug pada percobaan gagal ke-2 secara otomatis.</li>
+                <li>Aman dengan langganan Gemini yang sudah ada, tanpa scraping browser atau pelanggaran ToS.</li>
+                <li>Menjaga <code>GEMINI.md</code> / <code>CLAUDE.md</code> tetap statis agar cache prompt tidak sering reset.</li>
+              </ul>
+            </div>
+            <div class="pc-col">
+              <h4>Batasan jujur</h4>
+              <ul>
+                <li>Tetap perlu berpindah jendela antara Gemini dan IDE (sengaja, demi menghindari API berbayar dan otomasi rapuh).</li>
+                <li>Di Clipboard Mode, konteks dibatasi 6.000-8.000 karakter dan log error dipotong 60 baris terakhir.</li>
+                <li>Regex redaksi adalah lapis pengaman tambahan; untuk isolasi penuh tetap attach <code>.bridge/exchange/</code>.</li>
+                <li>Membutuhkan Python 3.10+ di mesin lokal.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="agents-line">
+            <strong>Profil agen yang didukung:</strong>
+            <span>Antigravity (agy)</span>
+            <span>Claude Code</span>
+            <span>Cursor</span>
+            <span>Codex</span>
+            <span>Gemini Task / Web / Custom Gem</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Specific FAQ (R-28) -->
+    <section id="faq" class="section faq-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2 class="section-title">Pertanyaan yang benar-benar sering muncul</h2>
+        </div>
+
+        <div class="faq-list" id="faqList">
+          <div class="faq-item">
+            <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a1">
+              <span>Apakah Gemini bisa membaca .env, log mentah, atau file .csv/.db saat pakai Folder Mode?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-a" id="faq-a1">
+              <div class="faq-a__inner">
+                <p>Jika kamu menempelkan root proyek, aturan di <code>.geminiignore</code> dan prompt tidak sekuat sandbox sistem operasi. Karena itu sejak v0.3.0 disarankan menempelkan <strong>hanya folder <code>.bridge/exchange/</code></strong>. File <code>.env</code>, <code>*.key</code>, <code>*.csv</code>, <code>*.db</code>, serta <code>.bridge/internal/</code> (<code>last_run.log</code> dan <code>snapshots/</code>) berada di luar folder tersebut sehingga secara fisik tidak terjangkau oleh Gemini.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a2">
+              <span>Apakah saya butuh API key tambahan atau harus menyalakan server MCP?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-a" id="faq-a2">
+              <div class="faq-a__inner">
+                <p>Tidak. <code>gemini-agy-looper</code> hanya CLI Python stdlib tanpa server latar belakang. Kamu cukup memakai aplikasi Gemini Desktop (Task Mode) atau Gemini Web dari akun yang sudah ada.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a3">
+              <span>Menu Skills tidak muncul di akun Gemini Web saya. Harus bagaimana?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-a" id="faq-a3">
+              <div class="faq-a__inner">
+                <p>Cukup buat <strong>Custom Gem</strong> baru (atau buka chat baru) di <code>gemini.google.com</code>, lalu tempel isi file <code>gemini-skill/agy-architect/SKILL.md</code> sebagai instruksi pembuka. Kamu bisa menyalinnya cepat dengan perintah <code>agy-looper skill</code>.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a4">
+              <span>Bagaimana jika muncul error agy-looper: command not found?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-a" id="faq-a4">
+              <div class="faq-a__inner">
+                <p>Setiap proyek yang sudah diinisialisasi selalu mendapat shim lokal <code>.bridge/run.py</code>. Agen IDE cukup menjalankan <code>python .bridge/run.py &lt;perintah&gt;</code> tanpa bergantung pada instalasi global <code>pipx</code> atau <code>uv</code>.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a5">
+              <span>Bisa membatalkan perubahan brief kalau proyek belum pakai Git?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-a" id="faq-a5">
+              <div class="faq-a__inner">
+                <p>Bisa. Setiap kali <code>pull-brief</code> atau <code>pull-fix</code> berjalan, tool menyalin versi sebelumnya dari target file dan <code>STATE.md</code> ke <code>.bridge/internal/snapshots/latest/</code>. Katakan <em>&ldquo;Undo last brief&rdquo;</em> atau jalankan <code>agy-looper rollback</code> untuk mengembalikannya.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a6">
+              <span>Model apa yang paling hemat saat mengeksekusi EXECUTION_BRIEF.md di AGY?</span>
+              <span class="faq-icon" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-a" id="faq-a6">
+              <div class="faq-a__inner">
+                <p>Pilih mode <strong>Orchestrator</strong> atau model cepat seperti <strong>Flash</strong>. Karena keputusan arsitektur, kontrak schema, dan diagnosis root cause sudah tuntas ditulis Gemini di dalam brief, eksekutor tidak perlu model terberat untuk menerapkannya.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Saweria Support Section (High-Contrast Lemon + Coral Spotlight) -->
+    <section id="support" class="section support-section">
+      <div class="container support-grid">
+        <div class="reveal">
+          <h2 class="support-title">Suka alat ini? Traktir kopi di Saweria</h2>
+          <p class="support-lead">
+            <code>gemini-agy-looper</code> gratis, terbuka dengan lisensi MIT, dan tanpa iklan maupun langganan. Dukunganmu di Saweria langsung membantu waktu riset, pengujian lintas OS (Windows &amp; Ubuntu), dan rilis fitur berikutnya.
+          </p>
+          <div class="saweria-handle-bar">
+            <a class="saweria-handle-link" href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">
+              saweria.co/adamfadhlurahman
+            </a>
+            <button type="button" class="btn btn-ink btn-sm" id="copySaweriaUrl">
+              Salin Link
+            </button>
+          </div>
+        </div>
+
+        <div class="support-card reveal">
+          <div class="support-card__banner">
+            <strong>Dukungan Langsung Kreator</strong>
+            <span>Adam Fadhlurahman</span>
+          </div>
+          <span class="field-label">Pilih nominal dukungan (opsional, untuk menyiapkan pesan)</span>
+          <div class="tier-row" role="group" aria-label="Pilih nominal Saweria">
+            <button type="button" class="tier-btn" data-amount="Rp15.000" aria-pressed="true">Rp15.000</button>
+            <button type="button" class="tier-btn" data-amount="Rp25.000" aria-pressed="false">Rp25.000</button>
+            <button type="button" class="tier-btn" data-amount="Rp50.000" aria-pressed="false">Rp50.000</button>
+            <button type="button" class="tier-btn" data-amount="Rp100.000" aria-pressed="false">Rp100.000</button>
+          </div>
+          <p class="support-note" id="saweriaPreview">
+            Nominal pilihan: <strong>Rp15.000</strong>. Pembayaran diproses langsung di halaman resmi Saweria.
+          </p>
+          <div class="support-actions">
+            <a class="btn btn-primary btn-saweria-cta" id="saweriaLink" href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">
+              Buka saweria.co/adamfadhlurahman
+            </a>
+            <button type="button" class="btn btn-secondary" id="copySaweriaMsg">
+              Salin Pesan
+            </button>
+          </div>
+          <p class="support-note" id="saweriaPlaceholderNote" hidden></p>
+          <p class="copy-feedback" id="saweriaStatus" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <a class="brand" href="#top" style="color: var(--canvas);">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+          <span>gemini-agy-looper</span>
+        </a>
+        <div class="footer-links">
+          <a href="https://github.com/adamfadhlurahman/gemini-agy-looper" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/adamfadhlurahman/gemini-agy-looper/blob/main/docs/CLI.md" target="_blank" rel="noopener noreferrer">Referensi CLI</a>
+          <a href="https://github.com/adamfadhlurahman/gemini-agy-looper/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+          <a href="https://github.com/adamfadhlurahman/gemini-agy-looper/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Lisensi MIT</a>
+          <a href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">Saweria</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Dibuat oleh Adam Fadhlurahman. Gratis, zero dependensi, MIT License.</span>
+        <span>v0.3.0 &middot; Ubuntu &amp; Windows CI</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

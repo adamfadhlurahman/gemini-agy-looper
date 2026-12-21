@@ -14,3 +14,7 @@ Thumbs.db
 .bridge/ERROR_PACKET.md
 .bridge/last_run.log
 .bridge/run.py
+
+# Vercel local metadata
+.vercel
+site/.vercel
