@@ -474,11 +474,11 @@ h3 {
 }
 
 .hero__title {
-  font-size: clamp(2.15rem, 5.4vw, 4.35rem);
+  font-size: clamp(2.05rem, 4.5vw, 4.05rem);
   font-weight: 700;
   letter-spacing: -0.035em;
-  line-height: 1.07;
-  max-width: 15ch;
+  line-height: 1.1;
+  max-width: 19ch;
 }
 
 .hero__swap-wrap {
@@ -486,6 +486,7 @@ h3 {
   vertical-align: bottom;
   position: relative;
   overflow: hidden;
+  white-space: nowrap;
   padding: 0 0.2em 0.06em;
   background: var(--lemon);
   border-bottom: 4px solid var(--coral);
@@ -496,8 +497,9 @@ h3 {
   font-family: var(--font-serif);
   font-style: italic;
   font-weight: 400;
-  font-size: 1.08em;
+  font-size: 1.06em;
   line-height: 1.04;
+  white-space: nowrap;
   display: inline-block;
   transition: transform 0.42s var(--ease-out), opacity 0.35s var(--ease-out);
 }
