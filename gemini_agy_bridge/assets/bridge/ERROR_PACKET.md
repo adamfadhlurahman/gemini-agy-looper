@@ -16,4 +16,4 @@
 ```
 
 ## Current State
-(Populated from `.bridge/STATE.md`, max 1,000 chars)
+(Populated from `.bridge/exchange/STATE.md`, max 1,000 chars)

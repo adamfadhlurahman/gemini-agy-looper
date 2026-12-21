@@ -1,12 +1,12 @@
 ---
-description: Execute .bridge/EXECUTION_BRIEF.md or .bridge/FIX_BLUEPRINT.md with natural-language triggers, Fast-Lane triage, .bridge/run.py fallback, and 2-Strike Circuit Breaker.
+description: Execute .bridge/exchange/EXECUTION_BRIEF.md or .bridge/exchange/FIX_BLUEPRINT.md with natural-language triggers, Fast-Lane triage, SDLC checklist guidance, .bridge/run.py fallback, and 2-Strike Circuit Breaker.
 alwaysApply: false
 ---
 
-# `.bridge/` Bridge Contract
+# `.bridge/exchange/` Bridge Contract
 
 - **Fast Lane**: Execute simple, clear 1-file edits directly without requiring a Gemini brief.
-- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton`, `pull-brief`, `pull-fix`, `verify`, or `pack-state --review` (`pull-brief`/`pull-fix` auto-detect both Gemini Task Folder Mode disk edits and Clipboard Mode).
-- **Scoped Reads**: Read `.bridge/EXECUTION_BRIEF.md` (or `.bridge/FIX_BLUEPRINT.md`) and `.bridge/STATE.md` plus named target files only. Keep `AGENTS.md` / `.cursorrules` static; track progress in `.bridge/STATE.md` (<= 40 lines).
+- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton`, `checklist`, `pull-brief`, `pull-fix`, `verify`, or `pack-state --review` (`pull-brief`/`pull-fix` auto-detect both Gemini Task Folder Mode disk edits in `.bridge/exchange/` and Clipboard Mode).
+- **Scoped Reads**: Read `.bridge/exchange/EXECUTION_BRIEF.md` (or `FIX_BLUEPRINT.md`) and `.bridge/exchange/STATE.md` plus named target files only (ignore `.bridge/internal/`). Keep `AGENTS.md` / `.cursorrules` static; track progress in `.bridge/exchange/STATE.md` (<= 40 lines).
 - **Proactive Next-Step Cue**: After completing a build or fix, always offer the user two clear options: minor tweaks directly here (Fast Lane), or *"prepare review for Gemini"* (`agy-looper pack-state --review`) to copy the latest result for Gemini Web review/revisions.
 - **2-Strike Circuit Breaker**: Run `agy-looper verify` to enforce the 2-Strike Circuit Breaker automatically (exits `2` and copies `ERROR_PACKET.md` on the 2nd consecutive failure; stop editing immediately and hand off to Gemini Web).

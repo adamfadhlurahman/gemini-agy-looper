@@ -1,10 +1,10 @@
 # STATE
 
 ## Completed
-- Initialized `.bridge/` workspace.
+- Initialized `.bridge/exchange/` (safe Gemini Task folder) and `.bridge/internal/`.
 
 ## Key Files
-- `.bridge/EXECUTION_BRIEF.md`
+- `.bridge/exchange/EXECUTION_BRIEF.md`
 
 ## Decisions
 - Keep root instruction file (`GEMINI.md` / `CLAUDE.md`) static; track progress here (max 40 lines).

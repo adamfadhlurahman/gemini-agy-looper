@@ -2,21 +2,28 @@
 
 Power users and IDE agents can invoke `agy-looper` directly (or via `python .bridge/run.py` inside any initialized project, or `python scripts/bridge.py` from a cloned repo).
 
-## Commands
+## Commands (`12` Subcommands)
 
 | Command | Options | Description |
 | :--- | :--- | :--- |
-| `init` | `--target PATH`, `--agent agy,claude,cursor,codex\|all`, `--force` | Install IDE agent files, `.bridge/` templates, `.bridge/run.py` launcher, and `.gitignore` entries |
-| `pack-context` | `--files F ...`, `--skeleton`, `--max-chars 8000`, `--out PATH`, `--no-redact`, `--osc52`, `--target PATH` | Collect gitignore-aware file tree, `STATE.md`, and active/entry files (with AST/regex skeletons, redacted) |
-| `pack-error` | `--log FILE`, `--cmd CMD`, `--timeout 60`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Collect failed log/command output (UTF-8/UTF-16 safe, 60 lines), `git status`, `git diff`, untracked & traceback-referenced files |
-| `pack-state` | `--review`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/STATE.md` + `git status -s` (with `--review`, adds diff stat and changed-file skeletons for Gemini Web revisions) |
-| `pull-brief` | `--disk`, `--file PATH`, `--raw`, `--force`, `--target PATH` | Auto-accept Folder Mode disk brief, `--file`, or unwrap clipboard markdown fences into `.bridge/EXECUTION_BRIEF.md` |
-| `pull-fix` | `--disk`, `--file PATH`, `--raw`, `--force`, `--target PATH` | Auto-accept Folder Mode disk blueprint, `--file`, or unwrap clipboard markdown fences into `.bridge/FIX_BLUEPRINT.md` |
-| `verify` | `--cmd CMD`, `--source auto\|brief\|fix`, `--timeout 60`, `--reset`, `--target PATH` | Run verification command, audit `## Target Files` drift, track consecutive strikes, and auto-trigger `pack-error` on Strike 2 (exit `2`) |
-| `stats` | `--json`, `--target PATH` | Show local ROI metrics from `.bridge/metrics.json` (briefs, breakers, secrets redacted, est. turns saved) |
-| `rollback` | `--list`, `--target PATH` | Restore pre-brief/pre-fix target files and `.bridge/STATE.md` from `.bridge/snapshots/latest/` |
+| `init` | `--target PATH`, `--agent agy,claude,cursor,codex\|all`, `--profile NAME`, `--force` | Install IDE agent files, `.bridge/exchange/` + `.bridge/internal/` layout, `.bridge/run.py` shim, optional `ROADMAP.md`, and `.gitignore` / `.geminiignore` / `.antigravityignore` entries (auto-migrates legacy flat `.bridge/` layouts) |
+| `pack-context` | `--files F ...`, `--skeleton`, `--max-chars 8000`, `--out PATH`, `--no-redact`, `--osc52`, `--target PATH` | Collect gitignore-aware file tree, `STATE.md`, active `ROADMAP.md` phase (if present), and active/entry files (with AST/regex skeletons, redacted) |
+| `pack-error` | `--log FILE`, `--cmd CMD`, `--timeout 60`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Collect failed log/command output (UTF-8/UTF-16 safe, 60 lines), `git status`, `git diff`, untracked & traceback-referenced files into `.bridge/exchange/ERROR_PACKET.md` |
+| `pack-state` | `--review`, `--max-chars 6000`, `--no-redact`, `--osc52`, `--target PATH` | Copy `.bridge/exchange/STATE.md` + `git status -s` (with `--review`, writes `.bridge/exchange/REVIEW_PACKET.md` with diff stat and changed-file skeletons) |
+| `pull-brief` | `--disk`, `--file PATH`, `--raw`, `--force`, `--target PATH` | Auto-accept Folder Mode disk brief, `--file`, or unwrap clipboard markdown fences into `.bridge/exchange/EXECUTION_BRIEF.md` (saves pre-edit snapshot to `.bridge/internal/snapshots/latest/`) |
+| `pull-fix` | `--disk`, `--file PATH`, `--raw`, `--force`, `--target PATH` | Auto-accept Folder Mode disk blueprint, `--file`, or unwrap clipboard markdown fences into `.bridge/exchange/FIX_BLUEPRINT.md` (saves pre-edit snapshot to `.bridge/internal/snapshots/latest/`) |
+| `verify` | `--cmd CMD`, `--source auto\|brief\|fix`, `--timeout 60`, `--reset`, `--target PATH` | Run verification command, save raw output to `.bridge/internal/last_run.log`, audit `## Target Files` drift, track strikes in `.bridge/internal/strikes.json`, and auto-trigger `pack-error` on Strike 2 (exit `2`) |
+| `checklist` | `--profile NAME`, `--list-profiles`, `--status`, `--active`, `--check ID`, `--uncheck ID`, `--force`, `--target PATH` | Create, view, or toggle progressive SDLC roadmaps in `.bridge/exchange/ROADMAP.md` (`web-fullstack`, `api-backend`, `cli-script`, `mobile-app`, `data-ai`, `landing-static`) |
+| `stats` | `--json`, `--target PATH` | Show local ROI metrics from `.bridge/internal/metrics.json` (briefs, breakers, secrets/PII redacted, est. turns saved) |
+| `rollback` | `--list`, `--target PATH` | Restore pre-brief/pre-fix target files and `.bridge/exchange/STATE.md` from `.bridge/internal/snapshots/latest/` |
 | `skill` | `--print`, `--osc52` | Copy (or print) bundled Gemini Web `agy-architect` `SKILL.md` to clipboard |
-| `doctor` | `--target PATH` | Check Python version, global/local CLI, clipboard tool, git status, and `.bridge/` health |
+| `doctor` | `--target PATH` | Check Python, CLI paths, clipboard tool, Git status, `.bridge/exchange/` layout, legacy flat migration warnings, `.gitignore`/`.geminiignore`/`.antigravityignore`, sensitive/data files, and `ROADMAP.md` progress |
+
+## `.bridge/` Security Separation
+
+- **`.bridge/exchange/`** (safe to attach directly in Gemini Task Folder Mode): contains **only** redacted contract & roadmap files (`PROJECT_CONTEXT.md`, `STATE.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`, `ROADMAP.md`, `EXECUTION_BRIEF.md`, `FIX_BLUEPRINT.md`).
+- **`.bridge/internal/`** (never attach to Gemini; ignored by `.gitignore`, `.geminiignore`, and `.antigravityignore`): stores raw `last_run.log`, `snapshots/latest/`, `strikes.json`, `metrics.json`, and `sync.json`.
+- **`.bridge/run.py`**: thin local shim outside `exchange/` so `python .bridge/run.py <cmd>` keeps working seamlessly without exposing internals.
 
 ## Manual Installation Options
 
@@ -29,21 +36,32 @@ uv tool install git+https://github.com/adamfadhlurahman/gemini-agy-looper.git
 
 # Local clone (zero external dependencies)
 git clone https://github.com/adamfadhlurahman/gemini-agy-looper.git
-python gemini-agy-looper/scripts/bridge.py init --target /path/to/your-project
+python gemini-agy-looper/scripts/bridge.py init --target /path/to/your-project --profile web-fullstack
 ```
 
 Note that `init` writes `.bridge/run.py` into every initialized project, so `python .bridge/run.py <command>` always works even when `agy-looper` is not on your `PATH`.
 
-## Security & Secret Redaction
+## Security, Privacy & Redaction
 
-Before `pack-context`, `pack-error`, or `pack-state` writes `.bridge/PROJECT_CONTEXT.md`, `.bridge/ERROR_PACKET.md`, or `.bridge/REVIEW_PACKET.md`, or copies to your clipboard, the tool hard-excludes sensitive files (`.env`, `.env.*`, `*.pem`, `*.key`, `*credentials*`, SSH keys) from context/untracked excerpts and tracked diff hunks, and automatically masks:
-- Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe-style keys (`sk-...`), and AWS access keys (`AKIA...` / `ASIA...`)
-- PEM private key blocks (`-----BEGIN ... PRIVATE KEY-----`)
-- `Authorization: Bearer ...` / `Basic ...` headers
-- URI credentials (`protocol://user:password@host`)
-- Environment assignments matching `*API_KEY`, `*SERVER_KEY`, `*ACCESS_KEY`, `*SIGNING_KEY`, `*ENCRYPTION_KEY`, `*SECRET`, `*TOKEN`, `*PASSWORD`, `*PRIVATE_KEY`, `*CLIENT_SECRET`, or `*AUTH_KEY`
+Before `pack-context`, `pack-error`, or `pack-state` writes to `.bridge/exchange/` or copies to your clipboard, the tool:
+1. **Hard-excludes sensitive files**: `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*credentials*`, SSH keys (`id_rsa*`, `id_ed25519*`).
+2. **Hard-excludes local data/document files**: `*.csv`, `*.tsv`, `*.xlsx`, `*.xls`, `*.pdf`, `*.db`, `*.sqlite`, `*.sqlite3`, `*.parquet`, `*.duckdb`, `*.dump`, `*.bak`, `*.sql.gz` (also added to `.geminiignore`).
+3. **Masks credentials, OS usernames & basic PII**:
+   - Google API keys (`AIza...`), GitHub tokens (`ghp_...`, `github_pat_...`), OpenAI/Anthropic/Stripe-style keys (`sk-...`), and AWS access keys (`AKIA...` / `ASIA...`)
+   - PEM private key blocks (`-----BEGIN ... PRIVATE KEY-----`)
+   - `Authorization: Bearer ...` / `Basic ...` headers and URI credentials (`protocol://user:password@host`)
+   - Environment assignments matching `*API_KEY`, `*SERVER_KEY`, `*ACCESS_KEY`, `*SIGNING_KEY`, `*ENCRYPTION_KEY`, `*SECRET`, `*TOKEN`, `*PASSWORD`, `*PRIVATE_KEY`, `*CLIENT_SECRET`, or `*AUTH_KEY`
+   - OS home paths containing usernames (`C:\Users\<name>\...`, `/Users/<name>/...`, `/home/<name>/...` -> `<USER>`)
+   - Real email addresses (preserving `@example.com`/`@example.org` placeholders), Indonesian & international phone numbers (`+62...`, `08...`, `+<cc> ...-...`), and long numeric IDs (`13–19` digits, excluding Unix ms timestamps)
 
 Pass `--no-redact` if you explicitly need raw unmasked text in an offline environment.
+
+## Auto-Managed Ignore Files
+
+`init` safely appends missing entries (idempotent, never overwrites existing rules) to:
+- **`.gitignore`**: ignores ephemeral packets (`ERROR_PACKET.md`, `PROJECT_CONTEXT.md`, `REVIEW_PACKET.md`), `.bridge/internal/`, and `.bridge/run.py`.
+- **`.geminiignore`**: blocks `.env*`, keys, `*credentials*`, `*secret*`, local data/DB files (`*.csv`, `*.xlsx`, `*.pdf`, `*.db`, `*.sqlite*`, `*.parquet`, etc.), `.bridge/internal/`, and `.bridge/run.py`.
+- **`.antigravityignore`**: prevents Antigravity from re-scanning `.bridge/internal/`, `snapshots/`, `last_run.log`, and outgoing packets (`PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`) while keeping `EXECUTION_BRIEF.md`, `FIX_BLUEPRINT.md`, `STATE.md`, and `ROADMAP.md` readable.
 
 ## Clipboard & Transport Notes
 
@@ -52,14 +70,15 @@ Pass `--no-redact` if you explicitly need raw unmasked text in an offline enviro
 
 | Transport | Latency & Setup | Read/Write Flow | Verdict |
 | :--- | :--- | :--- | :--- |
-| **Gemini Task Bridge-Only Folder Mode (Zero-Trust)** | Zero copy-paste + **100% OS-isolated from `.env`/secrets** | Attach only `<project>/.bridge/`; Gemini reads redacted `PROJECT_CONTEXT.md`/`ERROR_PACKET.md`/`REVIEW_PACKET.md` and writes briefs straight back | **Best when `.env` / secrets exist** |
-| **Gemini Task Root Folder Mode** | Zero copy-paste; requires trusting `.geminiignore` inside project root | Gemini reads `.bridge/*` + non-sensitive code & writes `EXECUTION_BRIEF.md` / `FIX_BLUEPRINT.md` straight to disk | **Great for scratch/non-secret repos** |
-| **Local-First + Smart Clipboard** | Instant, works everywhere (Web, Workspace, Linux, SSH) | Natural-language agent triggers with 4-backtick Copy-safe unwrapping | **Universal Default** |
+| **Gemini Task `.bridge/exchange/` Folder Mode (Zero-Trust)** | Zero copy-paste + **100% OS-isolated from `.env`, raw logs, snapshots & data files** | Attach only `<project>/.bridge/exchange/`; Gemini reads redacted packets + active roadmap and writes briefs straight back | **Best default for real projects** |
+| **Gemini Task Root Folder Mode** | Zero copy-paste; requires trusting `.geminiignore` inside project root | Gemini reads `.bridge/exchange/*` + non-sensitive code & writes briefs straight to disk | **Great for scratch/non-secret repos** |
+| **Local-First + Smart Clipboard** | Instant, works everywhere (Web, Workspace, Linux, SSH) | Natural-language agent triggers with 4-backtick Copy-safe unwrapping | **Universal fallback** |
 | **GitHub Repo (Read-Only Context)** | Requires Git remote and push | Useful for inspecting public/connected repos; noisy for debug loops | **Optional complement** |
 | **Google Drive + Symlink** | Sync delays, symlink per project, conflict risk | Web AI cannot write `.bridge/` files back locally | **Not recommended** |
 
 ## Troubleshooting
 
 - **`agy-looper: command not found`**: Run `python .bridge/run.py <command>` inside any initialized project, or install globally with `pipx` / `uv`.
-- **`pack-error --cmd` takes too long**: Prefer running `agy-looper verify` (uses `--timeout 60` and saves `.bridge/last_run.log` automatically), or lower `--timeout 15`.
-- **`pull-brief` or `pull-fix` ignores disk file or rejects clipboard**: If Gemini Task wrote directly to `.bridge/`, pass `--disk` to force accepting the on-disk file; if pasting from Gemini Web, ensure you copied the brief/blueprint block (`## Goal` / `## Root Cause`), or pass `--force`.
+- **Upgrading from an older flat `.bridge/` project**: Run `agy-looper init` (or `python .bridge/run.py init`) to auto-migrate contracts into `.bridge/exchange/` and internals into `.bridge/internal/`, and populate `.antigravityignore`.
+- **`pack-error --cmd` takes too long**: Prefer running `agy-looper verify` (uses `--timeout 60` and saves `.bridge/internal/last_run.log` automatically), or lower `--timeout 15`.
+- **`pull-brief` or `pull-fix` ignores disk file or rejects clipboard**: If Gemini Task wrote directly to `.bridge/exchange/`, pass `--disk` to force accepting the on-disk file; if pasting from Gemini Web, ensure you copied the brief/blueprint block (`## Goal` / `## Root Cause`), or pass `--force`.

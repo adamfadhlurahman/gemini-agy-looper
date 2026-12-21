@@ -1,4 +1,4 @@
-"""Zero-dependency regex secret redaction for clipboard/error packets."""
+"""Zero-dependency regex secret, OS-path, and PII redaction for bridge packets."""
 
 from __future__ import annotations
 
@@ -25,6 +25,33 @@ _SENSITIVE_EXTENSIONS = (
     ".keystore",
 )
 
+_DATA_EXTENSIONS = (
+    ".csv",
+    ".tsv",
+    ".xlsx",
+    ".xls",
+    ".pdf",
+    ".db",
+    ".sqlite",
+    ".sqlite3",
+    ".parquet",
+    ".duckdb",
+    ".dump",
+    ".bak",
+    ".sql.gz",
+)
+
+_SAFE_WIN_USER_DIRS = {"public", "default", "default user", "all users", "<user>", "redacted"}
+_SAFE_POSIX_USER_DIRS = {"shared", "linuxbrew", "<user>", "redacted"}
+_SAFE_EMAIL_DOMAINS = (
+    "@example.com",
+    "@example.org",
+    "@example.net",
+    "@test.local",
+    "@localhost",
+    "@users.noreply.github.com",
+)
+
 
 def is_sensitive_path(path_str: str) -> bool:
     """Return True if path matches .env, private keys, or credential files."""
@@ -41,6 +68,21 @@ def is_sensitive_path(path_str: str) -> bool:
     if name.startswith(("id_rsa.", "id_ed25519.")):
         return True
     return False
+
+
+def is_data_path(path_str: str) -> bool:
+    """Return True if path matches local data/document/database file extensions."""
+    normalized = path_str.replace("\\", "/").strip()
+    if not normalized:
+        return False
+    name = PurePosixPath(normalized).name.lower()
+    return name.endswith(_DATA_EXTENSIONS)
+
+
+def is_excluded_path(path_str: str) -> bool:
+    """Return True if path should be excluded from packets (secrets or local data files)."""
+    return is_sensitive_path(path_str) or is_data_path(path_str)
+
 
 _PLACEHOLDER_VALUES = {
     "...",
@@ -82,9 +124,26 @@ _ENV_ASSIGN_RE = re.compile(
     r"(?im)^([ \t]*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|SERVER_KEY|ACCESS_KEY|SIGNING_KEY|ENCRYPTION_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CLIENT_SECRET|AUTH_KEY)[A-Z0-9_]*\s*[:=]\s*)(['\"]?)([^\s'\"#]+)\2"
 )
 
+# OS local home directory paths containing usernames
+_WIN_PATH_BS_RE = re.compile(r"([A-Za-z]:\\Users\\)([^\\/\s\"':<>|*?\r\n]+)", re.IGNORECASE)
+_WIN_PATH_FS_RE = re.compile(r"([A-Za-z]:/Users/)([^\\/\s\"':<>|*?\r\n]+)", re.IGNORECASE)
+_POSIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(/(?:Users|home)/)([^\\/\s\"':<>|*?\r\n]+)")
+
+# Basic PII patterns with conservative false-positive guards
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_ID_PHONE_RE = re.compile(
+    r"(?<!\w)(?:(?:\+62|62)[\s\-]?8[1-9][0-9]{1,3}[\s\-]?[0-9]{3,4}[\s\-]?[0-9]{2,5}"
+    r"|08[1-9][0-9]{1,3}[\s\-]?[0-9]{3,4}[\s\-]?[0-9]{2,5})(?!\w)"
+)
+_INTL_PHONE_RE = re.compile(
+    r"(?<!\w)\+[1-9][0-9]{0,2}[\s\-](?:\([0-9]{2,4}\)[\s\-]?|[0-9]{2,4}[\s\-])[0-9]{3,4}[\s\-][0-9]{3,4}(?!\w)"
+)
+_GROUPED_CARD_RE = re.compile(r"(?<![A-Za-z0-9_\-.])\d{4}[\s\-]\d{4}[\s\-]\d{4}[\s\-]\d{4}(?![A-Za-z0-9_\-.])")
+_LONG_ID_RE = re.compile(r"(?<![A-Za-z0-9_\-.])(\d{13,19})(?![A-Za-z0-9_\-.])")
+
 
 def redact_secrets(text: str) -> tuple[str, int]:
-    """Redact common API keys, tokens, private keys, and secret assignments.
+    """Redact API keys, tokens, private keys, secret assignments, OS user paths, and basic PII.
 
     Returns (redacted_text, number_of_redactions).
     """
@@ -129,6 +188,52 @@ def redact_secrets(text: str) -> tuple[str, int]:
         return f"{match.group(1)}{match.group(2)}[REDACTED]{match.group(2)}"
 
     out = _ENV_ASSIGN_RE.sub(_replace_env, out)
+
+    def _mask_user_path(safe_names: set[str]):
+        def _repl(match: re.Match[str]) -> str:
+            nonlocal count
+            username = match.group(2)
+            if username.lower() in safe_names or username.startswith("<"):
+                return match.group(0)
+            count += 1
+            return f"{match.group(1)}<USER>"
+
+        return _repl
+
+    out = _WIN_PATH_BS_RE.sub(_mask_user_path(_SAFE_WIN_USER_DIRS), out)
+    out = _WIN_PATH_FS_RE.sub(_mask_user_path(_SAFE_WIN_USER_DIRS), out)
+    out = _POSIX_PATH_RE.sub(_mask_user_path(_SAFE_POSIX_USER_DIRS), out)
+
+    def _replace_email(match: re.Match[str]) -> str:
+        nonlocal count
+        addr = match.group(0)
+        lowered = addr.lower()
+        if lowered.endswith(_SAFE_EMAIL_DOMAINS):
+            return addr
+        count += 1
+        return "[REDACTED:EMAIL]"
+
+    out = _EMAIL_RE.sub(_replace_email, out)
+
+    out, n = _ID_PHONE_RE.subn("[REDACTED:PHONE]", out)
+    count += n
+    out, n = _INTL_PHONE_RE.subn("[REDACTED:PHONE]", out)
+    count += n
+    out, n = _GROUPED_CARD_RE.subn("[REDACTED:ID]", out)
+    count += n
+
+    def _replace_long_id(match: re.Match[str]) -> str:
+        nonlocal count
+        digits = match.group(1)
+        # Avoid redacting typical 13-digit Unix millisecond timestamps (2017-2036)
+        if len(digits) == 13:
+            ts = int(digits)
+            if 1_500_000_000_000 <= ts <= 2_100_000_000_000:
+                return digits
+        count += 1
+        return "[REDACTED:ID]"
+
+    out = _LONG_ID_RE.sub(_replace_long_id, out)
     return out, count
 
 
@@ -136,9 +241,8 @@ _DIFF_HEADER_RE = re.compile(r'^diff --git (?:"a/(.+?)"|a/(\S+)) (?:"b/(.+?)"|b/
 
 
 def filter_sensitive_diff(diff_text: str) -> tuple[str, int]:
-    """Omit diff hunks touching sensitive paths (.env, *.key, *.pem, *credentials*)."""
+    """Omit diff hunks touching sensitive or local data paths (.env, *.key, *.csv, *.db, etc.)."""
     if not diff_text or not diff_text.startswith("diff --git "):
-        # Handle diff_text where leading blank lines or non-git text appears
         if "diff --git " not in diff_text:
             return diff_text, 0
 
@@ -168,7 +272,7 @@ def filter_sensitive_diff(diff_text: str) -> tuple[str, int]:
             if m:
                 path_a = m.group(1) or m.group(2) or ""
                 path_b = m.group(3) or m.group(4) or ""
-                cur_sensitive = is_sensitive_path(path_a) or is_sensitive_path(path_b)
+                cur_sensitive = is_excluded_path(path_a) or is_excluded_path(path_b)
             else:
                 cur_sensitive = False
         else:

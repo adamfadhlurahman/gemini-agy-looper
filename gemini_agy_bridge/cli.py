@@ -15,7 +15,14 @@ import sys
 from pathlib import Path
 
 from .clipboard import copy_to_clipboard, detect_clipboard_tool, read_from_clipboard
-from .redactor import filter_sensitive_diff, is_sensitive_path, redact_secrets
+from .redactor import filter_sensitive_diff, is_data_path, is_excluded_path, is_sensitive_path, redact_secrets
+from .roadmap import (
+    PROFILES as ROADMAP_PROFILES,
+    format_active_phase,
+    format_status as format_roadmap_status,
+    render_roadmap,
+    toggle_item as toggle_roadmap_item,
+)
 from .skeleton import extract_skeleton
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
@@ -29,18 +36,32 @@ MAX_DIFF_CHARS = 2500
 MAX_UNTRACKED_CHARS = 1200
 MAX_REFERENCED_CHARS = 1200
 MAX_STATE_CHARS = 1000
+MAX_ROADMAP_CHARS = 600
 MAX_TREE_ENTRIES = 120
 
+EXCHANGE_FILES = (
+    "EXECUTION_BRIEF.md",
+    "STATE.md",
+    "ERROR_PACKET.md",
+    "FIX_BLUEPRINT.md",
+    "PROJECT_CONTEXT.md",
+    "REVIEW_PACKET.md",
+    "ROADMAP.md",
+)
+
+INTERNAL_FILES = (
+    "last_run.log",
+    "strikes.json",
+    "metrics.json",
+    "sync.json",
+)
+
 BRIDGE_GITIGNORE_ENTRIES = (
-    ".bridge/ERROR_PACKET.md",
-    ".bridge/PROJECT_CONTEXT.md",
-    ".bridge/REVIEW_PACKET.md",
-    ".bridge/last_run.log",
+    ".bridge/exchange/ERROR_PACKET.md",
+    ".bridge/exchange/PROJECT_CONTEXT.md",
+    ".bridge/exchange/REVIEW_PACKET.md",
+    ".bridge/internal/",
     ".bridge/run.py",
-    ".bridge/strikes.json",
-    ".bridge/metrics.json",
-    ".bridge/sync.json",
-    ".bridge/snapshots/",
 )
 
 GEMINIIGNORE_ENTRIES = (
@@ -56,6 +77,32 @@ GEMINIIGNORE_ENTRIES = (
     "*secret*",
     "id_rsa*",
     "id_ed25519*",
+    "*.csv",
+    "*.tsv",
+    "*.xlsx",
+    "*.xls",
+    "*.pdf",
+    "*.db",
+    "*.sqlite",
+    "*.sqlite3",
+    "*.parquet",
+    "*.duckdb",
+    "*.dump",
+    "*.bak",
+    ".bridge/internal/",
+    ".bridge/run.py",
+)
+
+ANTIGRAVITYIGNORE_ENTRIES = (
+    ".bridge/internal/",
+    ".bridge/snapshots/",
+    ".bridge/last_run.log",
+    ".bridge/exchange/PROJECT_CONTEXT.md",
+    ".bridge/exchange/ERROR_PACKET.md",
+    ".bridge/exchange/REVIEW_PACKET.md",
+    ".bridge/PROJECT_CONTEXT.md",
+    ".bridge/ERROR_PACKET.md",
+    ".bridge/REVIEW_PACKET.md",
 )
 
 BRIDGE_TEMPLATE_FILES = (
@@ -234,14 +281,26 @@ def _ensure_gitignore_entry(target: Path, entry: str = ".bridge/ERROR_PACKET.md"
     return _ensure_ignore_entry(target, entry, ".gitignore")
 
 
-def _find_sensitive_files(target: Path, limit: int = 4) -> list[str]:
-    """Find up to limit sensitive files inside target (skipping IGNORED_DIRS)."""
+def _bridge_dir(target: Path) -> Path:
+    return target / ".bridge"
+
+
+def _exchange_dir(target: Path) -> Path:
+    return target / ".bridge" / "exchange"
+
+
+def _internal_dir(target: Path) -> Path:
+    return target / ".bridge" / "internal"
+
+
+def _find_files_matching(target: Path, predicate, limit: int = 4) -> list[str]:
+    """Find up to limit files inside target matching predicate (skipping IGNORED_DIRS)."""
     found: list[str] = []
     for root, dirs, files in os.walk(target):
         dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
         for fname in sorted(files):
             rel = (Path(root) / fname).relative_to(target).as_posix()
-            if is_sensitive_path(rel):
+            if predicate(rel):
                 found.append(rel)
                 if len(found) >= limit:
                     return found
@@ -249,6 +308,65 @@ def _find_sensitive_files(target: Path, limit: int = 4) -> list[str]:
         depth = len(Path(root).relative_to(target).parts)
         if depth >= 3:
             dirs[:] = []
+    return found
+
+
+def _find_sensitive_files(target: Path, limit: int = 4) -> list[str]:
+    """Find up to limit sensitive credential/key files inside target."""
+    return _find_files_matching(target, is_sensitive_path, limit=limit)
+
+
+def _find_data_files(target: Path, limit: int = 4) -> list[str]:
+    """Find up to limit local data/document/db files inside target."""
+    return _find_files_matching(target, is_data_path, limit=limit)
+
+
+def _migrate_legacy_bridge_layout(target: Path) -> list[str]:
+    """Migrate flat .bridge/* files into .bridge/exchange/ and .bridge/internal/."""
+    bridge_dir = _bridge_dir(target)
+    if not bridge_dir.is_dir():
+        return []
+    exchange_dir = _exchange_dir(target)
+    internal_dir = _internal_dir(target)
+    migrated: list[str] = []
+
+    for name in EXCHANGE_FILES:
+        legacy_path = bridge_dir / name
+        dst_path = exchange_dir / name
+        if legacy_path.is_file() and not dst_path.exists():
+            exchange_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(legacy_path), str(dst_path))
+            migrated.append(f"{name} -> exchange/{name}")
+
+    for name in INTERNAL_FILES:
+        legacy_path = bridge_dir / name
+        dst_path = internal_dir / name
+        if legacy_path.is_file() and not dst_path.exists():
+            internal_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(legacy_path), str(dst_path))
+            migrated.append(f"{name} -> internal/{name}")
+
+    legacy_snaps = bridge_dir / "snapshots"
+    dst_snaps = internal_dir / "snapshots"
+    if legacy_snaps.is_dir() and not dst_snaps.exists():
+        internal_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(legacy_snaps), str(dst_snaps))
+        migrated.append("snapshots/ -> internal/snapshots/")
+
+    return migrated
+
+
+def _find_legacy_bridge_entries(target: Path) -> list[str]:
+    """Detect remaining legacy flat .bridge/* files/dirs."""
+    bridge_dir = _bridge_dir(target)
+    if not bridge_dir.is_dir():
+        return []
+    found: list[str] = []
+    for name in (*EXCHANGE_FILES, *INTERNAL_FILES):
+        if (bridge_dir / name).is_file():
+            found.append(name)
+    if (bridge_dir / "snapshots").is_dir():
+        found.append("snapshots/")
     return found
 
 
@@ -326,13 +444,19 @@ def cmd_init(args: argparse.Namespace) -> int:
             copied_destinations.add(dst)
             installed_paths.append(dst_rel)
 
-    bridge_dir = target / ".bridge"
+    bridge_dir = _bridge_dir(target)
+    exchange_dir = _exchange_dir(target)
+    internal_dir = _internal_dir(target)
     bridge_dir.mkdir(parents=True, exist_ok=True)
-    templates_dir = ASSETS_ROOT / "bridge"
+    exchange_dir.mkdir(parents=True, exist_ok=True)
+    internal_dir.mkdir(parents=True, exist_ok=True)
 
+    migrated_legacy = _migrate_legacy_bridge_layout(target)
+
+    templates_dir = ASSETS_ROOT / "bridge"
     for name in BRIDGE_TEMPLATE_FILES:
         src = templates_dir / name
-        dst = bridge_dir / name
+        dst = exchange_dir / name
         if not src.exists():
             print(f"Error: missing bundled template {src}", file=sys.stderr)
             return 1
@@ -341,11 +465,24 @@ def cmd_init(args: argparse.Namespace) -> int:
             if name in ("EXECUTION_BRIEF.md", "FIX_BLUEPRINT.md"):
                 _record_contract_hash(target, name, _read_text_smart(dst))
         elif name in ("EXECUTION_BRIEF.md", "FIX_BLUEPRINT.md"):
-            sync_data = _load_json(bridge_dir / "sync.json", {})
+            sync_data = _load_json(internal_dir / "sync.json", {})
             if name not in sync_data:
                 _record_contract_hash(target, name, _read_text_smart(dst))
 
     _write_local_runner(bridge_dir)
+
+    roadmap_created = False
+    profile = getattr(args, "profile", None)
+    if profile:
+        try:
+            roadmap_text = render_roadmap(profile)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        roadmap_path = exchange_dir / "ROADMAP.md"
+        if args.force or not roadmap_path.exists():
+            roadmap_path.write_text(roadmap_text, encoding="utf-8")
+            roadmap_created = True
 
     # Archive deprecated .agents/workflows/bridge-*.md if upgrading from an older install
     archived_workflows: list[str] = []
@@ -371,9 +508,21 @@ def cmd_init(args: argparse.Namespace) -> int:
         if _ensure_ignore_entry(target, entry, ".geminiignore"):
             added_gemini_ignores.append(entry)
 
+    added_agy_ignores: list[str] = []
+    for entry in ANTIGRAVITYIGNORE_ENTRIES:
+        if _ensure_ignore_entry(target, entry, ".antigravityignore"):
+            added_agy_ignores.append(entry)
+
     print(f"Initialized gemini-agy-looper in {target}")
     print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
-    print("- .bridge/ contract templates + local launcher (.bridge/run.py) ready")
+    print(
+        "- .bridge/exchange/ (safe folder for Gemini Task) + .bridge/internal/ "
+        "+ .bridge/run.py shim ready"
+    )
+    if migrated_legacy:
+        print(f"- Migrated legacy .bridge/ layout ({len(migrated_legacy)} item(s))")
+    if roadmap_created:
+        print(f"- Created .bridge/exchange/ROADMAP.md (profile: {profile})")
     if archived_workflows:
         print(
             "- Archived deprecated .agents/workflows/: "
@@ -383,8 +532,13 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"- Added {', '.join(added_ignores)} to {target / '.gitignore'}")
     if added_gemini_ignores:
         print(
-            f"- Added {len(added_gemini_ignores)} secret protection pattern(s) to "
+            f"- Added {len(added_gemini_ignores)} secret/data protection pattern(s) to "
             f"{target / '.geminiignore'}"
+        )
+    if added_agy_ignores:
+        print(
+            f"- Added {len(added_agy_ignores)} internal/packet exclusion(s) to "
+            f"{target / '.antigravityignore'}"
         )
     if shutil.which("agy-looper") is None:
         print(
@@ -550,7 +704,7 @@ def _resolve_repo_file(raw_path: str, target: Path) -> str | None:
     except (OSError, ValueError):
         return None
     top_dir = rel.split("/", 1)[0]
-    if top_dir in IGNORED_DIRS or is_sensitive_path(rel) or not resolved.is_file():
+    if top_dir in IGNORED_DIRS or is_excluded_path(rel) or not resolved.is_file():
         return None
     return rel
 
@@ -602,7 +756,7 @@ def _collect_referenced_sources(
     if not candidates and allow_entry_fallback:
         seen = set(excluded_rels)
         for entry in ENTRY_POINT_CANDIDATES:
-            if entry in seen or is_sensitive_path(entry):
+            if entry in seen or is_excluded_path(entry):
                 continue
             if (target / entry).is_file():
                 candidates.append((entry, None))
@@ -667,7 +821,12 @@ def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, s
             if not rel:
                 continue
             top_dir = rel.split("/", 1)[0]
-            if top_dir in IGNORED_DIRS or is_sensitive_path(rel):
+            base_name = Path(rel).name.lower()
+            if (
+                top_dir in IGNORED_DIRS
+                or is_excluded_path(rel)
+                or base_name in {".gitignore", ".geminiignore", ".antigravityignore"}
+            ):
                 continue
             full = target / rel
             if full.is_file():
@@ -740,7 +899,7 @@ def _format_error_packet(
             f"```diff\n{cur_diff}\n```\n"
             f"{untracked_section}"
             f"{referenced_section}\n"
-            "## Current State (.bridge/STATE.md)\n"
+            "## Current State (.bridge/exchange/STATE.md)\n"
             f"```markdown\n{cur_state}\n```\n"
         )
 
@@ -838,8 +997,8 @@ def _sha256_text(text: str) -> str:
 
 
 def _record_contract_hash(target: Path, filename: str, content: str) -> None:
-    """Persist last known SHA-256 hash of a .bridge/ contract file for Folder Mode detection."""
-    sync_path = target / ".bridge" / "sync.json"
+    """Persist last known SHA-256 hash of a .bridge/exchange/ contract file for Folder Mode."""
+    sync_path = _internal_dir(target) / "sync.json"
     sync_data = _load_json(sync_path, {})
     sync_data[filename] = _sha256_text(content)
     _save_json(sync_path, sync_data)
@@ -851,7 +1010,7 @@ def _detect_external_disk_contract(
     expected_markers: tuple[str, ...],
 ) -> tuple[bool, str]:
     """Return (is_externally_updated_valid_contract, disk_content)."""
-    dst_path = target / ".bridge" / filename
+    dst_path = _exchange_dir(target) / filename
     if not dst_path.is_file():
         return False, ""
     disk_content = _read_text_smart(dst_path)
@@ -862,7 +1021,7 @@ def _detect_external_disk_contract(
     if template_path.is_file() and _sha256_text(disk_content) == _sha256_text(_read_text_smart(template_path)):
         return False, disk_content
 
-    sync_data = _load_json(target / ".bridge" / "sync.json", {})
+    sync_data = _load_json(_internal_dir(target) / "sync.json", {})
     last_hash = sync_data.get(filename)
     if last_hash and _sha256_text(disk_content) == last_hash:
         return False, disk_content
@@ -874,11 +1033,11 @@ def _detect_external_disk_contract(
 
 
 def _record_metrics(target: Path, **deltas: int) -> None:
-    """Update local .bridge/metrics.json counters without affecting exit status."""
-    bridge_dir = target / ".bridge"
+    """Update local .bridge/internal/metrics.json counters without affecting exit status."""
+    bridge_dir = _bridge_dir(target)
     if not bridge_dir.is_dir():
         return
-    metrics_path = bridge_dir / "metrics.json"
+    metrics_path = _internal_dir(target) / "metrics.json"
     data = _load_json(metrics_path, DEFAULT_METRICS)
     for key, delta in deltas.items():
         if delta:
@@ -957,9 +1116,9 @@ def _parse_target_files(markdown_text: str) -> set[str]:
 
 def _resolve_active_contract(target: Path, source: str) -> tuple[Path | None, str]:
     """Pick the active brief/blueprint file (auto chooses newer non-template file)."""
-    bridge_dir = target / ".bridge"
-    brief_path = bridge_dir / "EXECUTION_BRIEF.md"
-    fix_path = bridge_dir / "FIX_BLUEPRINT.md"
+    exchange_dir = _exchange_dir(target)
+    brief_path = exchange_dir / "EXECUTION_BRIEF.md"
+    fix_path = exchange_dir / "FIX_BLUEPRINT.md"
 
     if source == "brief":
         return (brief_path if brief_path.is_file() else None), "brief"
@@ -994,17 +1153,17 @@ def _run_pack_error_internal(
     no_redact: bool = False,
     use_osc52: bool = False,
 ) -> tuple[Path, str, int, bool, str]:
-    """Build redacted ERROR_PACKET.md, copy to clipboard, and record metrics."""
-    bridge_dir = target / ".bridge"
-    bridge_dir.mkdir(parents=True, exist_ok=True)
+    """Build redacted .bridge/exchange/ERROR_PACKET.md, copy to clipboard, and record metrics."""
+    exchange_dir = _exchange_dir(target)
+    exchange_dir.mkdir(parents=True, exist_ok=True)
 
     diff_stat, diff_body, untracked_body, referenced_body = _collect_git_error_context(target, log_tail)
 
-    state_path = bridge_dir / "STATE.md"
+    state_path = exchange_dir / "STATE.md"
     if state_path.exists():
         state_body = _read_text_smart(state_path).strip() or "(empty STATE.md)"
     else:
-        state_body = "(no .bridge/STATE.md found)"
+        state_body = "(no .bridge/exchange/STATE.md found)"
 
     redactions = 0
     if not no_redact:
@@ -1028,7 +1187,7 @@ def _run_pack_error_internal(
         referenced_body=referenced_body,
     )
 
-    out_path = bridge_dir / "ERROR_PACKET.md"
+    out_path = exchange_dir / "ERROR_PACKET.md"
     out_path.write_text(packet, encoding="utf-8")
     copied, info = copy_to_clipboard(packet, use_osc52=use_osc52)
     _record_metrics(target, secrets_redacted=redactions)
@@ -1036,7 +1195,7 @@ def _run_pack_error_internal(
 
 
 def cmd_pack_error(args: argparse.Namespace) -> int:
-    """Build .bridge/ERROR_PACKET.md (secret-redacted) and copy to clipboard."""
+    """Build .bridge/exchange/ERROR_PACKET.md (secret/PII-redacted) and copy to clipboard."""
     if args.max_chars <= 0:
         print("Error: --max-chars must be positive", file=sys.stderr)
         return 1
@@ -1070,14 +1229,24 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     tree_text = _collect_repo_tree(target)
 
-    state_path = target / ".bridge" / "STATE.md"
+    state_path = _exchange_dir(target) / "STATE.md"
     if state_path.exists():
         state_text = _truncate_text(
             state_path.read_text(encoding="utf-8", errors="replace").strip(),
             MAX_STATE_CHARS,
         )
     else:
-        state_text = "(no .bridge/STATE.md found)"
+        state_text = "(no .bridge/exchange/STATE.md found)"
+
+    roadmap_path = _exchange_dir(target) / "ROADMAP.md"
+    roadmap_section = ""
+    if roadmap_path.is_file():
+        active_snippet = format_active_phase(_read_text_smart(roadmap_path))
+        if active_snippet:
+            roadmap_section = (
+                "\n## Active Roadmap Phase (.bridge/exchange/ROADMAP.md)\n"
+                f"{_truncate_text(active_snippet, MAX_ROADMAP_CHARS)}\n"
+            )
 
     selected_files: list[Path] = []
     max_auto_files = 8 if getattr(args, "skeleton", False) else 6
@@ -1104,7 +1273,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
                     candidate = target / rel_part
                     if candidate.is_file() and candidate.resolve() not in seen_paths:
                         top_dir = rel_part.replace("\\", "/").split("/", 1)[0]
-                        if top_dir not in IGNORED_DIRS and not is_sensitive_path(rel_part):
+                        if top_dir not in IGNORED_DIRS and not is_excluded_path(rel_part):
                             seen_paths.add(candidate.resolve())
                             selected_files.append(candidate)
                     if len(selected_files) >= max_auto_files // 2 + 1:
@@ -1140,8 +1309,8 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
             rel = path.resolve().relative_to(target).as_posix()
         except ValueError:
             rel = path.name
-        if not args.no_redact and is_sensitive_path(rel):
-            print(f"Skipped sensitive file: {rel}")
+        if not args.no_redact and is_excluded_path(rel):
+            print(f"Skipped sensitive/data file: {rel}")
             continue
         content = _read_text_smart(path).strip()
         label = f"### `{rel}`"
@@ -1159,8 +1328,9 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         "# PROJECT_CONTEXT\n\n"
         f"## Repository Tree (`{target.name}`)\n"
         f"```text\n{tree_text}\n```\n\n"
-        "## Current State (.bridge/STATE.md)\n"
-        f"```markdown\n{state_text}\n```\n\n"
+        "## Current State (.bridge/exchange/STATE.md)\n"
+        f"```markdown\n{state_text}\n```\n"
+        f"{roadmap_section}\n"
         f"## Key Files\n{files_block}\n"
     )
 
@@ -1179,8 +1349,10 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(packet, encoding="utf-8")
         print(f"Wrote context packet to {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)")
-    elif (target / ".bridge").is_dir():
-        folder_ctx_path = target / ".bridge" / "PROJECT_CONTEXT.md"
+    elif _bridge_dir(target).is_dir():
+        exchange_dir = _exchange_dir(target)
+        exchange_dir.mkdir(parents=True, exist_ok=True)
+        folder_ctx_path = exchange_dir / "PROJECT_CONTEXT.md"
         folder_ctx_path.write_text(packet, encoding="utf-8")
         print(
             f"Wrote {folder_ctx_path} for Folder Mode ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)"
@@ -1202,13 +1374,13 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
 
 
 def cmd_pack_state(args: argparse.Namespace) -> int:
-    """Combine .bridge/STATE.md and git status -s (plus diff/skeletons with --review)."""
+    """Combine .bridge/exchange/STATE.md and git status -s (plus diff/skeletons with --review)."""
     target = Path(args.target).resolve()
-    state_path = target / ".bridge" / "STATE.md"
+    state_path = _exchange_dir(target) / "STATE.md"
     if state_path.exists():
         state_text = _read_text_smart(state_path).strip() or "(empty STATE.md)"
     else:
-        state_text = "(no .bridge/STATE.md found)"
+        state_text = "(no .bridge/exchange/STATE.md found)"
 
     is_review = bool(getattr(args, "review", False))
     max_chars = max(500, int(getattr(args, "max_chars", DEFAULT_MAX_ERROR_CHARS)))
@@ -1235,7 +1407,7 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
                         rel_part = rel_part.split(" -> ", 1)[1].strip('"')
                     rel_norm = rel_part.replace("\\", "/").removeprefix("./").rstrip("/")
                     top_dir = rel_norm.split("/", 1)[0]
-                    if top_dir in IGNORED_DIRS or is_sensitive_path(rel_norm):
+                    if top_dir in IGNORED_DIRS or is_excluded_path(rel_norm):
                         continue
                     candidate = target / rel_norm
                     if candidate.is_file() and candidate.resolve() not in seen_p:
@@ -1246,7 +1418,7 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
         if is_review:
             for entry in ENTRY_POINT_CANDIDATES:
                 candidate = target / entry
-                if candidate.is_file() and not is_sensitive_path(entry):
+                if candidate.is_file() and not is_excluded_path(entry):
                     changed_files.append(candidate)
                 if len(changed_files) >= 4:
                     break
@@ -1298,8 +1470,10 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
     if not args.no_redact:
         summary, redactions = redact_secrets(summary)
 
-    if is_review and (target / ".bridge").is_dir():
-        review_path = target / ".bridge" / "REVIEW_PACKET.md"
+    if is_review and _bridge_dir(target).is_dir():
+        exchange_dir = _exchange_dir(target)
+        exchange_dir.mkdir(parents=True, exist_ok=True)
+        review_path = exchange_dir / "REVIEW_PACKET.md"
         review_path.write_text(summary, encoding="utf-8")
         print(
             f"Wrote {review_path} for Folder Mode ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens)"
@@ -1365,17 +1539,16 @@ def _extract_markdown_block(text: str, expected_markers: tuple[str, ...]) -> str
 
 def _snapshot_contract_targets(target: Path, contract_text: str, source_label: str) -> int:
     """Save pre-edit snapshots of existing target files + STATE.md before executing a brief/fix."""
-    bridge_dir = target / ".bridge"
-    snap_dir = bridge_dir / "snapshots" / "latest"
+    snap_dir = _internal_dir(target) / "snapshots" / "latest"
     if snap_dir.exists():
         shutil.rmtree(snap_dir, ignore_errors=True)
     snap_dir.mkdir(parents=True, exist_ok=True)
 
     candidates = sorted(_parse_target_files(contract_text))
     backed_up: list[str] = []
-    for rel in [*candidates, ".bridge/STATE.md"]:
+    for rel in [*candidates, ".bridge/exchange/STATE.md"]:
         norm = rel.replace("\\", "/").removeprefix("./")
-        if is_sensitive_path(norm):
+        if is_excluded_path(norm):
             continue
         src = (target / norm).resolve()
         try:
@@ -1405,10 +1578,10 @@ def _pull_to_bridge(
     expected_markers: tuple[str, ...],
     label: str,
 ) -> int:
-    """Pull content from --file, Folder Mode disk edit, or clipboard into .bridge/<filename>."""
+    """Pull content from --file, Folder Mode disk edit, or clipboard into .bridge/exchange/<filename>."""
     target = Path(args.target).resolve()
-    bridge_dir = target / ".bridge"
-    dst_path = bridge_dir / filename
+    exchange_dir = _exchange_dir(target)
+    dst_path = exchange_dir / filename
     metric_key = "briefs_pulled" if filename == "EXECUTION_BRIEF.md" else "fixes_pulled"
 
     if getattr(args, "disk", False):
@@ -1483,7 +1656,10 @@ def _pull_to_bridge(
         source_desc = "clipboard"
 
     if not content.strip():
-        print(f"Error: {source_desc} content is empty; refusing to overwrite .bridge/{filename}.", file=sys.stderr)
+        print(
+            f"Error: {source_desc} content is empty; refusing to overwrite .bridge/exchange/{filename}.",
+            file=sys.stderr,
+        )
         return 1
 
     if not args.raw:
@@ -1498,7 +1674,7 @@ def _pull_to_bridge(
         )
         return 1
 
-    bridge_dir.mkdir(parents=True, exist_ok=True)
+    exchange_dir.mkdir(parents=True, exist_ok=True)
     normalized = content.rstrip("\r\n") + "\n"
     dst_path.write_text(normalized, encoding="utf-8")
     _record_contract_hash(target, filename, normalized)
@@ -1513,20 +1689,21 @@ def _pull_to_bridge(
 
 
 def cmd_pull_brief(args: argparse.Namespace) -> int:
-    """Pull execution brief into .bridge/EXECUTION_BRIEF.md."""
+    """Pull execution brief into .bridge/exchange/EXECUTION_BRIEF.md."""
     return _pull_to_bridge(args, "EXECUTION_BRIEF.md", BRIEF_MARKERS, "EXECUTION_BRIEF")
 
 
 def cmd_pull_fix(args: argparse.Namespace) -> int:
-    """Pull fix blueprint into .bridge/FIX_BLUEPRINT.md."""
+    """Pull fix blueprint into .bridge/exchange/FIX_BLUEPRINT.md."""
     return _pull_to_bridge(args, "FIX_BLUEPRINT.md", FIX_MARKERS, "FIX_BLUEPRINT")
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
     """Run verification command with mechanical 2-Strike Circuit Breaker and drift check."""
     target = Path(args.target).resolve()
-    bridge_dir = target / ".bridge"
-    strikes_path = bridge_dir / "strikes.json"
+    exchange_dir = _exchange_dir(target)
+    internal_dir = _internal_dir(target)
+    strikes_path = internal_dir / "strikes.json"
 
     if getattr(args, "reset", False):
         _save_json(strikes_path, {"cmd": "", "count": 0, "last_exit": 0})
@@ -1544,15 +1721,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     if not cmd:
         print(
-            "Error: no verification command found in .bridge/FIX_BLUEPRINT.md or .bridge/EXECUTION_BRIEF.md. "
+            "Error: no verification command found in .bridge/exchange/FIX_BLUEPRINT.md or "
+            ".bridge/exchange/EXECUTION_BRIEF.md. "
             "Pass --cmd \"<command>\" or pull a valid brief/blueprint first.",
             file=sys.stderr,
         )
         return 1
 
     timeout_sec = max(1, getattr(args, "timeout", DEFAULT_CMD_TIMEOUT))
-    bridge_dir.mkdir(parents=True, exist_ok=True)
-    log_path = bridge_dir / "last_run.log"
+    internal_dir.mkdir(parents=True, exist_ok=True)
+    log_path = internal_dir / "last_run.log"
 
     timed_out = False
     extra_env, run_cmd = _split_leading_env_vars(cmd)
@@ -1603,7 +1781,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         source_label = f" ({contract_kind})" if contract_path else ""
         print(f"[PASS]{source_label} `{cmd}` passed. Strike counter reset (0/2).")
         print(
-            'Next: Update .bridge/STATE.md, then ask the user if they want minor tweaks here '
+            'Next: Update .bridge/exchange/STATE.md, then ask the user if they want minor tweaks here '
             '(Fast Lane) or to consult/revise via Gemini Web ("siapkan review untuk Gemini").'
         )
 
@@ -1619,7 +1797,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
                         rel_part = rel_part.split(" -> ", 1)[1].strip('"')
                     rel_norm = rel_part.replace("\\", "/").removeprefix("./").rstrip("/")
                     top_dir = rel_norm.split("/", 1)[0]
-                    if rel_norm in {".gitignore", ".geminiignore"} or top_dir in IGNORED_DIRS:
+                    if (
+                        rel_norm in {".gitignore", ".geminiignore", ".antigravityignore"}
+                        or top_dir in IGNORED_DIRS
+                    ):
                         continue
                     if rel_norm not in planned_targets:
                         drift.append(rel_norm)
@@ -1627,12 +1808,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     print(
                         f"[WARN] Modified file(s) outside ## Target Files: {', '.join(drift[:6])}"
                     )
-        state_path = bridge_dir / "STATE.md"
+        state_path = exchange_dir / "STATE.md"
         if state_path.is_file():
             state_lines = len(_read_text_smart(state_path).splitlines())
             if state_lines > 45:
                 print(
-                    f"[WARN] .bridge/STATE.md has {state_lines} lines (> 45); "
+                    f"[WARN] .bridge/exchange/STATE.md has {state_lines} lines (> 45); "
                     "trim old entries to keep context tight."
                 )
         return 0
@@ -1690,10 +1871,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def cmd_rollback(args: argparse.Namespace) -> int:
     """Restore existing target files + STATE.md from the latest pre-brief/pre-fix snapshot."""
     target = Path(args.target).resolve()
-    snap_dir = target / ".bridge" / "snapshots" / "latest"
+    snap_dir = _internal_dir(target) / "snapshots" / "latest"
     manifest_path = snap_dir / "manifest.json"
     if not manifest_path.is_file():
-        print("Error: no pre-brief snapshot found in .bridge/snapshots/latest/.", file=sys.stderr)
+        print("Error: no pre-brief snapshot found in .bridge/internal/snapshots/latest/.", file=sys.stderr)
         return 1
 
     manifest = _load_json(manifest_path, {"files": [], "source": "", "created_at": ""})
@@ -1716,7 +1897,7 @@ def cmd_rollback(args: argparse.Namespace) -> int:
         shutil.copy2(src, dst)
         restored.append(rel)
 
-    _save_json(target / ".bridge" / "strikes.json", {"cmd": "", "count": 0, "last_exit": 0})
+    _save_json(_internal_dir(target) / "strikes.json", {"cmd": "", "count": 0, "last_exit": 0})
     print(f"Restored {len(restored)} file(s) from pre-edit snapshot and reset strike counter (0/2):")
     for rel in restored:
         print(f"- {rel}")
@@ -1724,10 +1905,11 @@ def cmd_rollback(args: argparse.Namespace) -> int:
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
-    """Show local workflow ROI metrics from .bridge/metrics.json (no network)."""
+    """Show local workflow ROI metrics from .bridge/internal/metrics.json (no network)."""
     target = Path(args.target).resolve()
-    metrics = _load_json(target / ".bridge" / "metrics.json", DEFAULT_METRICS)
-    strikes = _load_json(target / ".bridge" / "strikes.json", {"cmd": "", "count": 0})
+    internal_dir = _internal_dir(target)
+    metrics = _load_json(internal_dir / "metrics.json", DEFAULT_METRICS)
+    strikes = _load_json(internal_dir / "strikes.json", {"cmd": "", "count": 0})
     est_turns_saved = (
         int(metrics.get("breakers_triggered", 0)) * 6
         + int(metrics.get("briefs_pulled", 0)) * 3
@@ -1781,6 +1963,75 @@ def cmd_skill(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_checklist(args: argparse.Namespace) -> int:
+    """Create, inspect, or toggle progressive SDLC checklists in .bridge/exchange/ROADMAP.md."""
+    if getattr(args, "list_profiles", False):
+        print("Available SDLC roadmap profiles:")
+        for key, desc in ROADMAP_PROFILES.items():
+            print(f"- {key}: {desc}")
+        return 0
+
+    target = Path(args.target).resolve()
+    exchange_dir = _exchange_dir(target)
+    roadmap_path = exchange_dir / "ROADMAP.md"
+
+    check_id = getattr(args, "check", None)
+    uncheck_id = getattr(args, "uncheck", None)
+    if check_id or uncheck_id:
+        if not roadmap_path.is_file():
+            print(
+                "Error: .bridge/exchange/ROADMAP.md not found. Run `agy-looper checklist --profile <name>` first.",
+                file=sys.stderr,
+            )
+            return 1
+        text = _read_text_smart(roadmap_path)
+        item_id = check_id or uncheck_id
+        done = bool(check_id)
+        updated, matched = toggle_roadmap_item(text, item_id, done=done)
+        if not matched:
+            print(f"Error: checklist item '{item_id}' not found in ROADMAP.md.", file=sys.stderr)
+            return 1
+        roadmap_path.write_text(updated, encoding="utf-8")
+        print(f"Marked [{item_id}] as {'done' if done else 'pending'}.")
+        print(format_roadmap_status(updated))
+        return 0
+
+    if getattr(args, "status", False):
+        if not roadmap_path.is_file():
+            print("No .bridge/exchange/ROADMAP.md yet. Create one with `agy-looper checklist --profile web-fullstack`.")
+            return 1
+        print(format_roadmap_status(_read_text_smart(roadmap_path)))
+        return 0
+
+    if getattr(args, "active", False):
+        if not roadmap_path.is_file():
+            print("No .bridge/exchange/ROADMAP.md yet. Create one with `agy-looper checklist --profile web-fullstack`.")
+            return 1
+        print(format_active_phase(_read_text_smart(roadmap_path)))
+        return 0
+
+    profile = getattr(args, "profile", None) or "web-fullstack"
+    if roadmap_path.is_file() and not getattr(args, "force", False):
+        text = _read_text_smart(roadmap_path)
+        print(f"Existing roadmap kept at {roadmap_path} (pass --force to overwrite).")
+        print(format_roadmap_status(text))
+        print("\n" + format_active_phase(text))
+        return 0
+
+    try:
+        rendered = render_roadmap(profile)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    exchange_dir.mkdir(parents=True, exist_ok=True)
+    roadmap_path.write_text(rendered, encoding="utf-8")
+    print(f"Wrote {roadmap_path} (profile: {profile})")
+    print(format_roadmap_status(rendered))
+    print("\n" + format_active_phase(rendered))
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Run read-only environment & .bridge/ health diagnostics."""
     target = Path(args.target).resolve()
@@ -1798,14 +2049,24 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     else:
         print(f"[INFO] Git repository: not initialized in {target} (optional; diffs omitted)")
 
-    bridge_dir = target / ".bridge"
-    missing_bridge = [
-        name for name in (*BRIDGE_TEMPLATE_FILES, "run.py") if not (bridge_dir / name).is_file()
-    ]
-    if not missing_bridge:
-        print("[OK] .bridge/ contract + local runner (.bridge/run.py): ready")
+    bridge_dir = _bridge_dir(target)
+    exchange_dir = _exchange_dir(target)
+    missing_exchange = [name for name in BRIDGE_TEMPLATE_FILES if not (exchange_dir / name).is_file()]
+    missing_runner = not (bridge_dir / "run.py").is_file()
+    if not missing_exchange and not missing_runner:
+        print("[OK] .bridge/exchange/ contract + local runner (.bridge/run.py): ready")
     else:
-        print(f"[WARN] .bridge/ missing: {', '.join(missing_bridge)} (run `init`)")
+        missing_parts = [*[f"exchange/{n}" for n in missing_exchange]]
+        if missing_runner:
+            missing_parts.append("run.py")
+        print(f"[WARN] .bridge/ missing: {', '.join(missing_parts)} (run `init`)")
+
+    legacy_bridge = _find_legacy_bridge_entries(target)
+    if legacy_bridge:
+        print(
+            f"[WARN] Legacy flat .bridge/ files detected ({', '.join(legacy_bridge[:5])}). "
+            "Run `init` to migrate into .bridge/exchange/ and .bridge/internal/."
+        )
 
     detected_agents: list[str] = []
     for agent_name, pairs in AGENT_FILE_MAP.items():
@@ -1834,20 +2095,41 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             line.strip()
             for line in geminiignore_path.read_text(encoding="utf-8", errors="replace").splitlines()
         }
-        missing_g = [e for e in (".env", ".env.*", "*.pem", "*.key") if e not in g_lines]
+        missing_g = [e for e in (".env", ".env.*", "*.pem", "*.key", "*.csv", "*.db", ".bridge/internal/") if e not in g_lines]
         if not missing_g:
-            print("[OK] .geminiignore secret exclusions: complete")
+            print("[OK] .geminiignore secret/data exclusions: complete")
         else:
-            print(f"[WARN] .geminiignore missing core secret rules: {', '.join(missing_g)} (run `init`)")
+            print(f"[WARN] .geminiignore missing core rules: {', '.join(missing_g)} (run `init`)")
     else:
-        print("[WARN] .geminiignore not found (run `init` to exclude .env/keys for Gemini tools)")
+        print("[WARN] .geminiignore not found (run `init` to exclude .env/keys/data for Gemini tools)")
+
+    agyignore_path = target / ".antigravityignore"
+    if agyignore_path.exists():
+        a_lines = {
+            line.strip()
+            for line in agyignore_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        }
+        missing_a = [e for e in ANTIGRAVITYIGNORE_ENTRIES if e not in a_lines]
+        if not missing_a:
+            print("[OK] .antigravityignore internal/packet exclusions: complete")
+        else:
+            print(f"[WARN] .antigravityignore missing: {', '.join(missing_a)} (run `init`)")
+    else:
+        print("[WARN] .antigravityignore not found (run `init` to prevent re-scanning snapshots/packets)")
 
     sensitive_files = _find_sensitive_files(target)
     if sensitive_files:
         print(
             f"[INFO] Sensitive file(s) detected ({', '.join(sensitive_files)}): "
-            "for hard OS-level isolation in Gemini Task, attach ONLY the `.bridge/` subfolder "
-            "(not project root), or use Clipboard Mode."
+            "for hard OS-level isolation in Gemini Task, attach ONLY the `.bridge/exchange/` subfolder "
+            "(not project root or `.bridge/`), or use Clipboard Mode."
+        )
+
+    data_files = _find_data_files(target)
+    if data_files:
+        print(
+            f"[INFO] Local data file(s) detected ({', '.join(data_files)}): "
+            "excluded from pack-* packets and listed in .geminiignore."
         )
 
     legacy_dir = target / ".agents" / "workflows"
@@ -1862,11 +2144,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             "Run `init` to migrate to .agents/skills/."
         )
 
-    state_file = bridge_dir / "STATE.md"
+    state_file = exchange_dir / "STATE.md"
     if state_file.is_file():
         state_lines = len(_read_text_smart(state_file).splitlines())
         if state_lines > 45:
-            print(f"[WARN] .bridge/STATE.md is {state_lines} lines (> 45); trim to keep cache lean.")
+            print(f"[WARN] .bridge/exchange/STATE.md is {state_lines} lines (> 45); trim to keep cache lean.")
+
+    roadmap_file = exchange_dir / "ROADMAP.md"
+    if roadmap_file.is_file():
+        print(f"[OK] {format_roadmap_status(_read_text_smart(roadmap_file)).splitlines()[0]}")
 
     return 0
 
@@ -1885,6 +2171,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent",
         default="agy",
         help="Agent profile(s): agy, claude, cursor, codex, all, or comma-separated (default: agy).",
+    )
+    p_init.add_argument(
+        "--profile",
+        choices=tuple(ROADMAP_PROFILES.keys()),
+        help="Optional SDLC roadmap profile to generate .bridge/exchange/ROADMAP.md.",
     )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing .bridge/ files.")
     p_init.set_defaults(func=cmd_init)
@@ -1928,7 +2219,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_err.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_err.set_defaults(func=cmd_pack_error)
 
-    p_state = subparsers.add_parser("pack-state", help="Copy .bridge/STATE.md + git status -s to clipboard.")
+    p_state = subparsers.add_parser("pack-state", help="Copy .bridge/exchange/STATE.md + git status -s to clipboard.")
     p_state.add_argument(
         "--review",
         action="store_true",
@@ -1945,17 +2236,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_state.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_state.set_defaults(func=cmd_pack_state)
 
-    p_brief = subparsers.add_parser("pull-brief", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/EXECUTION_BRIEF.md.")
+    p_brief = subparsers.add_parser("pull-brief", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/exchange/EXECUTION_BRIEF.md.")
     p_brief.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")
-    p_brief.add_argument("--disk", action="store_true", help="Accept .bridge/EXECUTION_BRIEF.md already written on disk (Folder Mode).")
+    p_brief.add_argument("--disk", action="store_true", help="Accept .bridge/exchange/EXECUTION_BRIEF.md already written on disk (Folder Mode).")
     p_brief.add_argument("--raw", action="store_true", help="Skip outer markdown fence unwrapping.")
     p_brief.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
     p_brief.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_brief.set_defaults(func=cmd_pull_brief)
 
-    p_fix = subparsers.add_parser("pull-fix", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/FIX_BLUEPRINT.md.")
+    p_fix = subparsers.add_parser("pull-fix", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/exchange/FIX_BLUEPRINT.md.")
     p_fix.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")
-    p_fix.add_argument("--disk", action="store_true", help="Accept .bridge/FIX_BLUEPRINT.md already written on disk (Folder Mode).")
+    p_fix.add_argument("--disk", action="store_true", help="Accept .bridge/exchange/FIX_BLUEPRINT.md already written on disk (Folder Mode).")
     p_fix.add_argument("--raw", action="store_true", help="Skip outer markdown fence unwrapping.")
     p_fix.add_argument("--force", action="store_true", help="Skip heading validation and write anyway.")
     p_fix.add_argument("--target", default=".", help="Target repository directory (default: .)")
@@ -2002,6 +2293,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_rb.add_argument("--list", action="store_true", help="List files captured in the latest snapshot.")
     p_rb.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_rb.set_defaults(func=cmd_rollback)
+
+    p_cl = subparsers.add_parser(
+        "checklist",
+        help="Create, view, or toggle SDLC roadmap checklists (.bridge/exchange/ROADMAP.md).",
+    )
+    p_cl.add_argument(
+        "--profile",
+        choices=tuple(ROADMAP_PROFILES.keys()),
+        help="Roadmap profile (default: web-fullstack when creating).",
+    )
+    p_cl.add_argument("--list-profiles", action="store_true", help="List available project profiles.")
+    p_cl.add_argument("--status", action="store_true", help="Show phase-by-phase progress summary.")
+    p_cl.add_argument("--active", action="store_true", help="Show only the current active phase.")
+    p_cl.add_argument("--check", metavar="ID", help="Mark a checklist item done (e.g., P0.1).")
+    p_cl.add_argument("--uncheck", metavar="ID", help="Mark a checklist item pending (e.g., P0.1).")
+    p_cl.add_argument("--force", action="store_true", help="Overwrite existing ROADMAP.md.")
+    p_cl.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_cl.set_defaults(func=cmd_checklist)
 
     p_skill = subparsers.add_parser(
         "skill", help="Copy or print Gemini Web agy-architect SKILL.md for easy import."

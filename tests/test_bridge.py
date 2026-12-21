@@ -76,14 +76,16 @@ class BridgeCLITests(unittest.TestCase):
                 ".claude/commands/bridge-fix.md",
                 ".claude/rules/bridge-cache-guard.md",
                 ".cursor/rules/agy-bridge.mdc",
-                ".bridge/EXECUTION_BRIEF.md",
-                ".bridge/STATE.md",
-                ".bridge/ERROR_PACKET.md",
-                ".bridge/FIX_BLUEPRINT.md",
+                ".bridge/exchange/EXECUTION_BRIEF.md",
+                ".bridge/exchange/STATE.md",
+                ".bridge/exchange/ERROR_PACKET.md",
+                ".bridge/exchange/FIX_BLUEPRINT.md",
                 ".bridge/run.py",
             )
             for rel in expected_files:
                 self.assertTrue((target / rel).is_file(), f"Missing {rel}")
+            self.assertTrue((target / ".bridge" / "internal").is_dir())
+            self.assertFalse((target / ".bridge" / "EXECUTION_BRIEF.md").exists())
 
             # Verify local launcher works standalone from target directory
             runner_proc = subprocess.run(
@@ -102,7 +104,7 @@ class BridgeCLITests(unittest.TestCase):
             for entry in cli.BRIDGE_GITIGNORE_ENTRIES:
                 self.assertEqual(gitignore_lines.count(entry), 1, f"Expected 1 entry for {entry}")
 
-            # Second init does not duplicate .gitignore or .geminiignore entries
+            # Second init does not duplicate .gitignore, .geminiignore, or .antigravityignore entries
             rc2 = cli.main(["init", "--target", str(target), "--agent", "agy"])
             self.assertEqual(rc2, 0)
             gitignore_lines_2 = [line.strip() for line in gitignore.read_text(encoding="utf-8").splitlines()]
@@ -114,6 +116,12 @@ class BridgeCLITests(unittest.TestCase):
             g_lines = [line.strip() for line in geminiignore.read_text(encoding="utf-8").splitlines()]
             for entry in cli.GEMINIIGNORE_ENTRIES:
                 self.assertEqual(g_lines.count(entry), 1, f"Expected 1 .geminiignore entry for {entry}")
+
+            agyignore = target / ".antigravityignore"
+            self.assertTrue(agyignore.is_file())
+            a_lines = [line.strip() for line in agyignore.read_text(encoding="utf-8").splitlines()]
+            for entry in cli.ANTIGRAVITYIGNORE_ENTRIES:
+                self.assertEqual(a_lines.count(entry), 1, f"Expected 1 .antigravityignore entry for {entry}")
 
             rc_bad = cli.main(["init", "--target", str(target), "--agent", "unknown_ide"])
             self.assertEqual(rc_bad, 1)
@@ -238,7 +246,7 @@ class BridgeCLITests(unittest.TestCase):
                 )
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("src/app.py", packet)
             self.assertIn("return a - b", packet)
             self.assertNotIn("SB-Mid-server-1234567890abcdef", packet)
@@ -266,7 +274,7 @@ class BridgeCLITests(unittest.TestCase):
                 rc = cli.main(["pack-error", "--target", str(target), "--cmd", "pytest"])
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("[OMITTED: sensitive file diff]", packet)
             self.assertNotIn("222-secret", packet)
             self.assertIn("return 2", packet)
@@ -282,11 +290,12 @@ class BridgeCLITests(unittest.TestCase):
             self.assertEqual(rc, 0)
             out = "\n".join(buf)
             self.assertIn("[OK] Python:", out)
-            self.assertIn("[OK] .bridge/ contract + local runner", out)
+            self.assertIn("[OK] .bridge/exchange/ contract + local runner", out)
             self.assertIn("[OK] IDE agent profiles: agy", out)
             self.assertIn("[OK] .gitignore bridge exclusions: complete", out)
-            self.assertIn("[OK] .geminiignore secret exclusions: complete", out)
-            self.assertIn("attach ONLY the `.bridge/` subfolder", out)
+            self.assertIn("[OK] .geminiignore secret/data exclusions: complete", out)
+            self.assertIn("[OK] .antigravityignore internal/packet exclusions: complete", out)
+            self.assertIn("attach ONLY the `.bridge/exchange/` subfolder", out)
 
     def test_pack_error_captures_staged_and_untracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -321,7 +330,7 @@ class BridgeCLITests(unittest.TestCase):
                 )
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("x = 2", packet)  # staged diff included via git diff HEAD
             self.assertIn("broken_new.py", packet)
             self.assertIn("raise ValueError('bad')", packet)
@@ -345,14 +354,14 @@ class BridgeCLITests(unittest.TestCase):
                 )
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("timed out after 1s", packet)
 
     def test_pack_error_from_log_tails_60_lines_redacts_and_caps(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             cli.main(["init", "--target", str(target)])
-            (target / ".bridge" / "STATE.md").write_text(
+            (target / ".bridge" / "exchange" / "STATE.md").write_text(
                 "# STATE\n\n## Completed\n- Built parser\n", encoding="utf-8"
             )
 
@@ -384,7 +393,7 @@ class BridgeCLITests(unittest.TestCase):
                 )
 
             self.assertEqual(rc, 0)
-            packet_path = target / ".bridge" / "ERROR_PACKET.md"
+            packet_path = target / ".bridge" / "exchange" / "ERROR_PACKET.md"
             packet = packet_path.read_text(encoding="utf-8")
             self.assertLessEqual(len(packet), 1200)
             self.assertIn("pytest -q", packet)
@@ -417,7 +426,7 @@ class BridgeCLITests(unittest.TestCase):
                 )
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertLessEqual(len(packet), 6000)
             self.assertIn("boom_out", packet)
             self.assertIn("boom_err", packet)
@@ -427,7 +436,7 @@ class BridgeCLITests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             cli.main(["init", "--target", str(target)])
-            (target / ".bridge" / "STATE.md").write_text("# STATE\n- Step 1 done\n", encoding="utf-8")
+            (target / ".bridge" / "exchange" / "STATE.md").write_text("# STATE\n- Step 1 done\n", encoding="utf-8")
 
             captured: list[str] = []
             with mock.patch.object(
@@ -453,7 +462,7 @@ class BridgeCLITests(unittest.TestCase):
             subprocess.run(["git", "add", "ui.py", ".gitignore"], cwd=target, check=True)
             subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=target, check=True)
 
-            (target / ".bridge" / "STATE.md").write_text("# STATE\n- Built header\n", encoding="utf-8")
+            (target / ".bridge" / "exchange" / "STATE.md").write_text("# STATE\n- Built header\n", encoding="utf-8")
             (target / "ui.py").write_text(
                 "API_KEY=supersecretvalue123\ndef render_header():\n    return 'v2'\n",
                 encoding="utf-8",
@@ -474,7 +483,7 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("ui.py", packet)
             self.assertNotIn("supersecretvalue123", packet)
             self.assertNotIn("never_show_me", packet)
-            self.assertTrue((target / ".bridge" / "REVIEW_PACKET.md").is_file())
+            self.assertTrue((target / ".bridge" / "exchange" / "REVIEW_PACKET.md").is_file())
 
     def test_folder_mode_direct_disk_brief_and_fix_without_clipboard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -482,22 +491,22 @@ class BridgeCLITests(unittest.TestCase):
             cli.main(["init", "--target", str(target)])
             (target / "app.py").write_text("x = 1\n", encoding="utf-8")
 
-            # pack-context also persists .bridge/PROJECT_CONTEXT.md for Gemini Task Folder Mode
+            # pack-context also persists .bridge/exchange/PROJECT_CONTEXT.md for Gemini Task Folder Mode
             with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
                 rc_ctx = cli.main(["pack-context", "--target", str(target)])
             self.assertEqual(rc_ctx, 0)
-            self.assertTrue((target / ".bridge" / "PROJECT_CONTEXT.md").is_file())
+            self.assertTrue((target / ".bridge" / "exchange" / "PROJECT_CONTEXT.md").is_file())
 
-            # Simulate Gemini Desktop Task Mode writing EXECUTION_BRIEF.md directly to disk
+            # Simulate Gemini Desktop Task Mode writing EXECUTION_BRIEF.md directly to exchange/
             disk_brief = "# EXECUTION_BRIEF\n\n## Goal\nBuild directly via Folder Mode.\n\n## Target Files\n- `app.py`\n\n## Verification Command\n```bash\npytest\n```\n"
-            (target / ".bridge" / "EXECUTION_BRIEF.md").write_text(disk_brief, encoding="utf-8")
+            (target / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").write_text(disk_brief, encoding="utf-8")
 
             # Even with unrelated URL on clipboard (or headless failure), pull-brief accepts Folder Mode disk brief
             with mock.patch.object(cli, "read_from_clipboard", return_value=(True, "https://unrelated.example")):
                 rc_pull = cli.main(["pull-brief", "--target", str(target)])
             self.assertEqual(rc_pull, 0)
             self.assertEqual(
-                (target / ".bridge" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8").strip(),
+                (target / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8").strip(),
                 disk_brief.strip(),
             )
 
@@ -506,11 +515,14 @@ class BridgeCLITests(unittest.TestCase):
             with mock.patch.object(cli, "read_from_clipboard", return_value=(True, clip_brief)):
                 rc_pull2 = cli.main(["pull-brief", "--target", str(target)])
             self.assertEqual(rc_pull2, 0)
-            self.assertIn("Task 2 from clipboard.", (target / ".bridge" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "Task 2 from clipboard.",
+                (target / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8"),
+            )
 
             # Verify --disk flag on pull-fix works even when clipboard is unavailable
             disk_fix = "# FIX_BLUEPRINT\n\n## Root Cause\nTypo.\n\n## Target Files\n- `app.py`\n"
-            (target / ".bridge" / "FIX_BLUEPRINT.md").write_text(disk_fix, encoding="utf-8")
+            (target / ".bridge" / "exchange" / "FIX_BLUEPRINT.md").write_text(disk_fix, encoding="utf-8")
             with mock.patch.object(cli, "read_from_clipboard", return_value=(False, "headless")):
                 rc_fix = cli.main(["pull-fix", "--target", str(target), "--disk"])
             self.assertEqual(rc_fix, 0)
@@ -576,7 +588,7 @@ class BridgeCLITests(unittest.TestCase):
 
             rc_brief = cli.main(["pull-brief", "--target", str(target), "--file", str(brief_src)])
             self.assertEqual(rc_brief, 0)
-            written_brief = (target / ".bridge" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8")
+            written_brief = (target / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8")
             self.assertTrue(written_brief.startswith("# EXECUTION_BRIEF"))
             self.assertIn("```bash\npytest -q\n```", written_brief)
             self.assertNotIn("Here is your brief:", written_brief)
@@ -595,7 +607,7 @@ class BridgeCLITests(unittest.TestCase):
             with mock.patch.object(cli, "read_from_clipboard", return_value=(True, plain_fence_fix)):
                 rc_fix = cli.main(["pull-fix", "--target", str(target)])
             self.assertEqual(rc_fix, 0)
-            written_fix = (target / ".bridge" / "FIX_BLUEPRINT.md").read_text(encoding="utf-8")
+            written_fix = (target / ".bridge" / "exchange" / "FIX_BLUEPRINT.md").read_text(encoding="utf-8")
             self.assertTrue(written_fix.startswith("# FIX_BLUEPRINT"))
             self.assertIn("Off-by-one.", written_fix)
             self.assertIn("```bash\npython -m unittest\n```", written_fix)
@@ -640,8 +652,8 @@ class BridgeCLITests(unittest.TestCase):
             (target / "app.py").write_text("def main():\n    return 1 / 0\n", encoding="utf-8")
             (target / ".env").write_text("SECRET_KEY=should_never_leak\n", encoding="utf-8")
 
-            # Simulate Windows PowerShell UTF-16LE redirection log
-            log_file = target / ".bridge" / "last_run.log"
+            # Simulate Windows PowerShell UTF-16LE redirection log inside internal/
+            log_file = target / ".bridge" / "internal" / "last_run.log"
             log_file.write_bytes(
                 'File "app.py", line 2, in main\r\nZeroDivisionError: division by zero\r\n'.encode("utf-16")
             )
@@ -650,7 +662,7 @@ class BridgeCLITests(unittest.TestCase):
                 rc = cli.main(["pack-error", "--target", str(target), "--log", str(log_file), "--cmd", "python app.py"])
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("ZeroDivisionError: division by zero", packet)
             self.assertIn("## Referenced Source Files", packet)
             self.assertIn("app.py", packet)
@@ -678,7 +690,7 @@ class BridgeCLITests(unittest.TestCase):
                 rc = cli.main(["pack-error", "--target", str(target), "--log", str(log_file), "--cmd", "pytest"])
 
             self.assertEqual(rc, 0)
-            packet = (target / ".bridge" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
             self.assertIn("src/helper.py", packet)
             self.assertIn("around line 40", packet)
             self.assertIn("boom Line 40" if False else "boom line 40", packet)
@@ -752,13 +764,16 @@ class BridgeCLITests(unittest.TestCase):
                 f'"{sys.executable}" -c "from calc import add; assert add(2, 3) == 5"\n'
                 "```\n"
             )
-            (target / ".bridge" / "EXECUTION_BRIEF.md").write_text(brief, encoding="utf-8")
+            (target / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").write_text(brief, encoding="utf-8")
 
             # Strike 1: fails without triggering ERROR_PACKET
             rc1 = cli.main(["verify", "--target", str(target)])
             self.assertNotEqual(rc1, 0)
             self.assertNotEqual(rc1, 2)
-            self.assertIn("ZeroDivisionError" if False else "AssertionError", (target / ".bridge" / "last_run.log").read_text(encoding="utf-8"))
+            self.assertIn(
+                "AssertionError",
+                (target / ".bridge" / "internal" / "last_run.log").read_text(encoding="utf-8"),
+            )
 
             # Strike 2: exits 2 and automatically generates + copies ERROR_PACKET.md
             copied: list[str] = []
@@ -784,6 +799,147 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("outside ## Target Files: stray.py", joined)
             self.assertIn('"breakers_triggered": 1', joined)
             self.assertIn('"verifications_passed": 1', joined)
+
+    def test_init_migrates_legacy_flat_bridge_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            legacy_bridge = target / ".bridge"
+            legacy_snaps = legacy_bridge / "snapshots" / "latest"
+            legacy_snaps.mkdir(parents=True)
+            (legacy_bridge / "STATE.md").write_text("# STATE\n- Legacy step\n", encoding="utf-8")
+            (legacy_bridge / "last_run.log").write_text("old log\n", encoding="utf-8")
+            (legacy_bridge / "strikes.json").write_text('{"count": 1}\n', encoding="utf-8")
+            (legacy_snaps / "manifest.json").write_text('{"files": []}\n', encoding="utf-8")
+
+            rc = cli.main(["init", "--target", str(target)])
+            self.assertEqual(rc, 0)
+            self.assertFalse((legacy_bridge / "STATE.md").exists())
+            self.assertFalse((legacy_bridge / "last_run.log").exists())
+            self.assertFalse((legacy_bridge / "snapshots").exists())
+            self.assertIn(
+                "Legacy step",
+                (target / ".bridge" / "exchange" / "STATE.md").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                (target / ".bridge" / "internal" / "last_run.log").read_text(encoding="utf-8"),
+                "old log\n",
+            )
+            self.assertTrue((target / ".bridge" / "internal" / "snapshots" / "latest" / "manifest.json").is_file())
+            self.assertTrue((target / ".bridge" / "run.py").is_file())
+
+    def test_redactor_masks_os_paths_pii_and_avoids_false_positives(self) -> None:
+        sample = (
+            r'File "C:\Users\adamf\projects\app.py", line 12' "\n"
+            'Traceback: C:/Users/adamf/work/main.py:8\n'
+            'Home path: /home/budi/repo/server.py and /Users/clara/dev/index.ts\n'
+            'Safe sys path: C:\\Users\\Public\\shared.txt and /Users/Shared/lib.py\n'
+            'Real email: budi.santoso@company.co.id\n'
+            'Placeholder email: test@example.com\n'
+            'Phones: 0812-3456-7890, +62 813 9999 8888, +1 (415) 555-2671\n'
+            'NIK: 3201123456789012 and Card: 4111-1111-1111-1111\n'
+            'Keep timestamp: 1797860198621 and version 1.2.3 and port 8080\n'
+        )
+        redacted, count = redactor.redact_secrets(sample)
+        self.assertGreaterEqual(count, 9)
+        self.assertNotIn("adamf", redacted)
+        self.assertNotIn("/home/budi/", redacted)
+        self.assertNotIn("/Users/clara/", redacted)
+        self.assertIn(r"C:\Users\<USER>\projects\app.py", redacted)
+        self.assertIn("C:/Users/<USER>/work/main.py:8", redacted)
+        self.assertIn("/home/<USER>/repo/server.py", redacted)
+        self.assertIn("/Users/<USER>/dev/index.ts", redacted)
+        self.assertIn(r"C:\Users\Public\shared.txt", redacted)
+        self.assertNotIn("budi.santoso@company.co.id", redacted)
+        self.assertIn("test@example.com", redacted)
+        self.assertNotIn("0812-3456-7890", redacted)
+        self.assertNotIn("+62 813 9999 8888", redacted)
+        self.assertNotIn("3201123456789012", redacted)
+        self.assertNotIn("4111-1111-1111-1111", redacted)
+        self.assertIn("1797860198621", redacted)
+        self.assertIn("1.2.3", redacted)
+        self.assertIn("8080", redacted)
+
+    def test_local_data_files_excluded_from_packets_and_diffs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+            cli.main(["init", "--target", str(target)])
+            (target / "customers.csv").write_text("name,email\nBudi,budi@realcorp.id\n", encoding="utf-8")
+            (target / "prod.sqlite3").write_text("fake sqlite content", encoding="utf-8")
+            (target / "report.pdf").write_text("fake pdf", encoding="utf-8")
+            (target / "app.py").write_text("def main():\n    return 'ok'\n", encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc_ctx = cli.main(
+                    ["pack-context", "--target", str(target), "--files", "customers.csv", "prod.sqlite3", "app.py"]
+                )
+                rc_err = cli.main(["pack-error", "--target", str(target), "--cmd", "pytest"])
+
+            self.assertEqual(rc_ctx, 0)
+            self.assertEqual(rc_err, 0)
+            self.assertNotIn("budi@realcorp.id", captured[0])
+            self.assertNotIn("fake sqlite content", captured[0])
+            self.assertIn("return 'ok'", captured[0])
+            err_packet = (target / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+            self.assertNotIn("budi@realcorp.id", err_packet)
+            self.assertNotIn("fake sqlite content", err_packet)
+
+            diff_with_csv = (
+                "diff --git a/customers.csv b/customers.csv\n"
+                "--- a/customers.csv\n+++ b/customers.csv\n+Secret,Row\n"
+                "diff --git a/app.py b/app.py\n"
+                "--- a/app.py\n+++ b/app.py\n+x = 1\n"
+            )
+            filtered, omitted = redactor.filter_sensitive_diff(diff_with_csv)
+            self.assertEqual(omitted, 1)
+            self.assertIn("[OMITTED: sensitive file diff]", filtered)
+            self.assertNotIn("Secret,Row", filtered)
+            self.assertIn("+x = 1", filtered)
+
+    def test_checklist_profiles_toggle_and_pack_context_active_phase(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            rc_init = cli.main(["init", "--target", str(target), "--profile", "web-fullstack"])
+            self.assertEqual(rc_init, 0)
+            roadmap_path = target / ".bridge" / "exchange" / "ROADMAP.md"
+            self.assertTrue(roadmap_path.is_file())
+
+            # Toggle item and verify --status and --active output
+            prints: list[str] = []
+            with mock.patch("builtins.print", side_effect=lambda *a, **k: prints.append(" ".join(str(x) for x in a))):
+                self.assertEqual(cli.main(["checklist", "--target", str(target), "--check", "P0.1"]), 0)
+                self.assertEqual(cli.main(["checklist", "--target", str(target), "--active"]), 0)
+                self.assertEqual(cli.main(["checklist", "--list-profiles"]), 0)
+
+            out = "\n".join(prints)
+            self.assertIn("Marked [P0.1] as done.", out)
+            self.assertIn("### Phase 0: Discovery & Scope", out)
+            self.assertIn("- [x] [P0.1]", out)
+            self.assertNotIn("### Phase 6: Deployment & Operability", out)
+            self.assertIn("landing-static:", out)
+
+            # Active phase appears inside PROJECT_CONTEXT.md without dumping later phases
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                self.assertEqual(cli.main(["pack-context", "--target", str(target)]), 0)
+            self.assertIn("## Active Roadmap Phase (.bridge/exchange/ROADMAP.md)", captured[0])
+            self.assertIn("Phase 0: Discovery & Scope", captured[0])
+            self.assertNotIn("Phase 7: Launch, Docs & Handover", captured[0])
+
+            # Static profile stays lean (no Phase 7 DB/handover)
+            self.assertEqual(
+                cli.main(["checklist", "--target", str(target), "--profile", "landing-static", "--force"]),
+                0,
+            )
+            static_text = roadmap_path.read_text(encoding="utf-8")
+            self.assertIn("# PROJECT_ROADMAP (landing-static)", static_text)
+            self.assertNotIn("IDOR", static_text)
+
 
 
 if __name__ == "__main__":
