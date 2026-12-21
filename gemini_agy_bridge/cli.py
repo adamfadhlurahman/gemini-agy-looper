@@ -276,7 +276,7 @@ def _ensure_ignore_entry(target: Path, entry: str, filename: str = ".gitignore")
     return True
 
 
-def _ensure_gitignore_entry(target: Path, entry: str = ".bridge/ERROR_PACKET.md") -> bool:
+def _ensure_gitignore_entry(target: Path, entry: str = ".bridge/exchange/ERROR_PACKET.md") -> bool:
     """Backwards-compatible wrapper for .gitignore entry insertion."""
     return _ensure_ignore_entry(target, entry, ".gitignore")
 
@@ -2199,7 +2199,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctx.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_ctx.set_defaults(func=cmd_pack_context)
 
-    p_err = subparsers.add_parser("pack-error", help="Create .bridge/ERROR_PACKET.md and copy to clipboard.")
+    p_err = subparsers.add_parser("pack-error", help="Create .bridge/exchange/ERROR_PACKET.md and copy to clipboard.")
     p_err.add_argument("--log", help="Path to log file containing failed output.")
     p_err.add_argument("--cmd", help="Command to run and capture stdout/stderr from.")
     p_err.add_argument(
