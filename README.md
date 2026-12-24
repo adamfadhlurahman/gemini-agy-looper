@@ -153,7 +153,8 @@ flowchart LR
 
 ## Complete Feature List
 
-### Guided SDLC Project Builder (v0.3.0)
+### Guided SDLC Project Builder & Session Handoff (v0.3.0 / v0.4.0)
+- **Session Handoff & Resume (`handoff` / `--resume`, v0.4.0)**: Writes a compact, secret/PII-redacted `.bridge/exchange/HANDOFF_LATEST.md` checkpoint reusing `STATE.md` as the single source of truth before starting a fresh chat.
 - **6 Adaptive Profiles (`checklist`)**: Tailored phase-by-phase checklists for `web-fullstack`, `api-backend`, `cli-script`, `mobile-app`, `data-ai`, and `landing-static` (lean mode omits DB/auth bloat).
 - **8 Professional Phases**: Discovery & Scope -> Architecture & Contracts -> Prep & Environment Hygiene -> Security & Privacy Baseline -> Vertical-Slice Build -> QA, Edge Cases & UX Polish -> Deployment & Operability -> Launch, Docs & Handover.
 - **Progressive Disclosure Token Guard**: `checklist --active` and `pack-context` expose **only the first incomplete phase** (`<= 600` chars), never dumping full checklists into every turn.
