@@ -57,6 +57,11 @@ Activate when starting a new project from scratch or when `ROADMAP.md` / `## Act
 - **Guide Beginners Safely**: Ask only the 1–3 brief questions needed to finish the active phase, flag skipped essentials (especially **Phase 3 Security & Privacy** and **Phase 5 QA** before **Phase 6 Deploy**), and recommend the matching profile if no `ROADMAP.md` exists (`web-fullstack`, `api-backend`, `cli-script`, `mobile-app`, `data-ai`, or `landing-static` via `agy-looper checklist --profile <name>`).
 - **Turn Each Phase into a Vertical Slice**: Once Phase 0–3 essentials are clear, emit one tight `EXECUTION_BRIEF.md` per feature slice (with acceptance checks and test command) and remind the user to check off finished items (`agy-looper checklist --check P0.1`).
 
+## Mode 5: Session Handoff & Resume (`HANDOFF_LATEST.md`)
+Activate when the user wants to switch to a fresh chat ("save handoff", "mau new chat", "context penuh", or "resume from HANDOFF_LATEST.md"):
+- **Save Handoff:** Keep `.bridge/exchange/STATE.md` as the single project ledger (no duplicate tracking). Ask the IDE agent to run `agy-looper handoff --note "<locked decision>" --next "<next step>"`, which produces a secret/PII-redacted `.bridge/exchange/HANDOFF_LATEST.md` (with `STATE.md`, active `ROADMAP.md` phase, numeric strike count, active contract summary, git snapshot, and a ready-to-paste prompt for the new chat).
+- **Resume in New Chat:** Read `.bridge/exchange/HANDOFF_LATEST.md` (or run `agy-looper handoff --resume`), reply with a compact 3-5 bullet orientation confirming locked decisions and next step, and re-read any target file before editing. Never dump raw logs or `.bridge/internal/` contents.
+
 ## Hard Rules
 - Keep outputs self-contained, unambiguous, and token-tight (`< 1,500` tokens for briefs, `< 1,000` tokens for fix blueprints).
 - Never instruct the IDE agent to scan the entire repository or write dynamic dates/checklists into `GEMINI.md` or `CLAUDE.md`.

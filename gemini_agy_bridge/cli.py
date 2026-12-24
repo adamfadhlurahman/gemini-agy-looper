@@ -47,6 +47,7 @@ EXCHANGE_FILES = (
     "PROJECT_CONTEXT.md",
     "REVIEW_PACKET.md",
     "ROADMAP.md",
+    "HANDOFF_LATEST.md",
 )
 
 INTERNAL_FILES = (
@@ -1494,6 +1495,126 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_handoff(args: argparse.Namespace) -> int:
+    """Create or resume a compact, redacted .bridge/exchange/HANDOFF_LATEST.md checkpoint."""
+    target = Path(args.target).resolve()
+    exchange_dir = _exchange_dir(target)
+    handoff_path = exchange_dir / "HANDOFF_LATEST.md"
+
+    if bool(getattr(args, "resume", False)):
+        if not handoff_path.exists():
+            print(f"No {handoff_path} found yet. Run `agy-looper handoff` before switching chats.", file=sys.stderr)
+            return 1
+        text = _read_text_smart(handoff_path).strip()
+        redactions = 0
+        if not args.no_redact:
+            text, redactions = redact_secrets(text)
+        if getattr(args, "print", False):
+            print(text)
+            return 0
+        copied, info = copy_to_clipboard(text, use_osc52=args.osc52)
+        if redactions:
+            print(f"Redacted {redactions} potential secret(s).")
+        if copied:
+            print(f"Copied resume handoff ({len(text)} chars, ~{_estimate_tokens(text)} tokens) via {info}.")
+        else:
+            print(text)
+        return 0
+
+    max_chars = max(800, int(getattr(args, "max_chars", DEFAULT_MAX_CONTEXT_CHARS)))
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    proj_name = target.name
+
+    state_path = exchange_dir / "STATE.md"
+    state_text = (
+        _truncate_text(_read_text_smart(state_path).strip(), MAX_STATE_CHARS)
+        if state_path.exists()
+        else "(no .bridge/exchange/STATE.md yet)"
+    )
+
+    roadmap_path = exchange_dir / "ROADMAP.md"
+    active_phase = "(no ROADMAP.md)"
+    if roadmap_path.exists():
+        phase_raw = format_active_phase(_read_text_smart(roadmap_path))
+        if phase_raw:
+            active_phase = _truncate_text(phase_raw.strip(), MAX_ROADMAP_CHARS)
+
+    # Numeric strike summary only (never exposes raw internal logs)
+    strikes_path = _internal_dir(target) / "strikes.json"
+    strike_data = _load_json(strikes_path, {})
+    strike_count = int(strike_data.get("count", 0)) if isinstance(strike_data, dict) else 0
+    strike_line = f"Consecutive strikes: {strike_count}/2"
+
+    # Active contract brief/blueprint summary
+    active_contract_lines: list[str] = []
+    for cname in ("FIX_BLUEPRINT.md", "EXECUTION_BRIEF.md"):
+        cpath = exchange_dir / cname
+        if cpath.exists():
+            ctext = _read_text_smart(cpath)
+            goal = _extract_markdown_section(ctext, "Goal") or _extract_markdown_section(ctext, "Root Cause")
+            tfiles = _parse_target_files(ctext)
+            active_contract_lines.append(f"- `{cname}`: {_truncate_text(goal.strip(), 220) if goal else '(present)'}")
+            if tfiles:
+                active_contract_lines.append(f"  - Targets: {', '.join(f'`{f}`' for f in sorted(tfiles)[:6])}")
+            break
+    active_contract_md = "\n".join(active_contract_lines) if active_contract_lines else "(no active brief or fix blueprint)"
+
+    if _is_git_repo(target):
+        ok_st, st_out = _run_git(target, ["status", "-s"])
+        git_status = st_out or "(clean)" if ok_st else "(git unavailable)"
+        ok_lg, lg_out = _run_git(target, ["log", "-n", "3", "--oneline"])
+        git_log = lg_out or "(no commits yet)" if ok_lg else "(git log unavailable)"
+    else:
+        git_status = "(not a git repository)"
+        git_log = "(not a git repository)"
+
+    note = (getattr(args, "note", None) or "").strip()
+    next_step = (getattr(args, "next", None) or "").strip() or "Review STATE.md and continue the next unchecked item or brief."
+    note_section = f"\n## Locked Session Notes\n- {note}\n" if note else ""
+
+    summary = (
+        f"# Session Handoff: {proj_name}\n\n"
+        f"- **Updated:** {now_iso}\n"
+        f"- **Source of Truth:** `.bridge/exchange/STATE.md` (single ledger, no duplicate tracking)\n"
+        f"- **Circuit Breaker:** {strike_line}\n"
+        f"{note_section}\n"
+        "## 1. Current State (from `STATE.md`)\n"
+        f"{state_text}\n\n"
+        "## 2. Active Roadmap Phase\n"
+        f"{active_phase}\n\n"
+        "## 3. Active Contract\n"
+        f"{active_contract_md}\n\n"
+        "## 4. Git Snapshot\n"
+        f"```text\n{git_status}\n---\n{git_log}\n```\n\n"
+        "## 5. Next Step\n"
+        f"- {next_step}\n\n"
+        "## 6. Prompt Siap Tempel untuk Chat Baru\n"
+        "> Resume from `.bridge/exchange/HANDOFF_LATEST.md` (and re-read target files before editing). "
+        f"Next focus: {next_step}\n"
+    )
+    summary = _truncate_text(summary, max_chars)
+
+    redactions = 0
+    if not args.no_redact:
+        summary, redactions = redact_secrets(summary)
+
+    exchange_dir.mkdir(parents=True, exist_ok=True)
+    handoff_path.write_text(summary, encoding="utf-8")
+    _record_metrics(target, secrets_redacted=redactions)
+
+    print(
+        f"Wrote {handoff_path} ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens), "
+        f"redacted {redactions} potential secret(s)."
+    )
+    if getattr(args, "print", False):
+        print("\n" + summary)
+        return 0
+    copied, info = copy_to_clipboard(summary, use_osc52=args.osc52)
+    if copied:
+        print(f"Copied handoff checkpoint to clipboard via {info}. Open a new chat and paste.")
+    return 0
+
+
 def _extract_markdown_block(text: str, expected_markers: tuple[str, ...]) -> str:
     """Extract an outer fenced markdown block if present, handling nested ``` fences."""
     lines = text.splitlines()
@@ -2235,6 +2356,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_state.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
     p_state.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_state.set_defaults(func=cmd_pack_state)
+
+    p_ho = subparsers.add_parser(
+        "handoff",
+        help="Write or resume compact, redacted .bridge/exchange/HANDOFF_LATEST.md before starting a new chat.",
+    )
+    p_ho.add_argument("--resume", action="store_true", help="Load existing HANDOFF_LATEST.md to continue in a new chat.")
+    p_ho.add_argument("--note", help="Optional locked decision/constraint note to persist for the new chat.")
+    p_ho.add_argument("--next", help="Optional immediate next-step instruction for the new chat.")
+    p_ho.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_CONTEXT_CHARS,
+        help=f"Strict max chars for HANDOFF_LATEST.md (default: {DEFAULT_MAX_CONTEXT_CHARS}).",
+    )
+    p_ho.add_argument("--print", action="store_true", help="Print handoff markdown to stdout.")
+    p_ho.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")
+    p_ho.add_argument("--osc52", action="store_true", help="Force OSC 52 terminal clipboard escape sequence.")
+    p_ho.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_ho.set_defaults(func=cmd_handoff)
 
     p_brief = subparsers.add_parser("pull-brief", help="Sync clipboard, --file, or Folder Mode disk edit to .bridge/exchange/EXECUTION_BRIEF.md.")
     p_brief.add_argument("--file", help="Fallback input file path when clipboard is unavailable.")

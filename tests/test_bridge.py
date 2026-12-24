@@ -940,6 +940,40 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("# PROJECT_ROADMAP (landing-static)", static_text)
             self.assertNotIn("IDOR", static_text)
 
+    def test_handoff_creates_redacted_checkpoint_and_resume(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(target), "--profile", "cli-script"]), 0)
+            state_path = target / ".bridge" / "exchange" / "STATE.md"
+            state_path.write_text(
+                "# STATE\nUsing key sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456\n",
+                encoding="utf-8",
+            )
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main([
+                    "handoff",
+                    "--target", str(target),
+                    "--note", "Keep zero pip dependencies",
+                    "--next", "Finish parser tests",
+                ])
+                self.assertEqual(rc, 0)
+                handoff_path = target / ".bridge" / "exchange" / "HANDOFF_LATEST.md"
+                self.assertTrue(handoff_path.exists())
+                content = handoff_path.read_text(encoding="utf-8")
+                self.assertIn("Keep zero pip dependencies", content)
+                self.assertIn("Finish parser tests", content)
+                self.assertIn("Consecutive strikes: 0/2", content)
+                self.assertIn("Prompt Siap Tempel untuk Chat Baru", content)
+                self.assertNotIn("sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456", content)
+                self.assertNotIn("7. Antigravity", content)
+
+                # Resume loads the exact redacted checkpoint
+                rc_res = cli.main(["handoff", "--target", str(target), "--resume"])
+                self.assertEqual(rc_res, 0)
+                self.assertIn("Finish parser tests", captured[-1])
 
 
 if __name__ == "__main__":
