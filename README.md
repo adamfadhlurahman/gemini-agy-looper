@@ -168,7 +168,7 @@ flowchart LR
 - **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Captures target files + `STATE.md` inside `.bridge/internal/snapshots/latest/` before every brief/fix, restoring them in 1 command even without Git.
 - **Local ROI Metrics (`stats`) & KV-Cache Guard**: Tracks briefs, breakers, redacted secrets/PII, and estimated turns saved locally with zero telemetry; keeps `GEMINI.md` / `CLAUDE.md` static.
 
-### Security, Privacy & Dual-Transport (`12` Subcommands)
+### Security, Privacy & Dual-Transport (`13` Subcommands)
 - **Physical `.bridge/exchange/` Isolation**: Raw logs, snapshots, and JSON state stay isolated inside `.bridge/internal/`; attaching only `.bridge/exchange/` guarantees OS-level separation.
 - **Secret, Local Data & PII Defense-in-Depth**:
   - Hard-excludes `.env*`, `*.pem`, `*.key`, `*credentials*`, SSH keys, **and local data/DB files** (`*.csv`, `*.tsv`, `*.xlsx`, `*.xls`, `*.pdf`, `*.db`, `*.sqlite*`, `*.parquet`, `*.duckdb`, `*.dump`, `*.bak`).
@@ -224,3 +224,4 @@ flowchart LR
 - [Full CLI Reference, Security/PII Details, Ignore Files, Transport & Troubleshooting](docs/CLI.md)
 - Run tests locally: `python -m unittest discover -s tests -v` (verified across Ubuntu & Windows on Python 3.10–3.13)
 - License: [MIT](LICENSE)
+- Optional creator support: if this bridge saves your quota, you can support ongoing development via [Saweria](https://saweria.co/adamfadhlurahman) (optional, free forever).
