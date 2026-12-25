@@ -67,7 +67,7 @@ Total one-time setup takes under **2 minutes**. You never have to memorize termi
   - Pick from **6 adaptive profiles**: `web-fullstack`, `api-backend`, `cli-script`, `mobile-app`, `data-ai`, or `landing-static` (lean—skips DB/auth boilerplate).
   - *(Folder Mode)* Click **Folder** in Gemini and attach **`.bridge/exchange/`**.
   - Tell Gemini:
-    > `/agy-architect Guide me through the active phase in ROADMAP.md to build a personal finance tracker with dark mode, split-bill math, unit tests, and CSV export.`
+    > `@agy-architect Guide me through the active phase in ROADMAP.md to build a personal finance tracker with dark mode, split-bill math, unit tests, and CSV export.`
   - Gemini guides you phase by phase (Discovery -> Architecture -> Hygiene -> **Security & Privacy** -> Vertical-Slice Build -> **QA & UX** -> Deploy -> Launch), only loading the **active phase** so tokens stay minimal.
 - **Existing project:**
   - Tell AGY: *"Prepare project context for Gemini."*
@@ -123,7 +123,7 @@ Once tests pass, AGY proactively offers two clear options:
 
 ```mermaid
 flowchart LR
-    CTX["pack-context --skeleton<br/>(.bridge/exchange/PROJECT_CONTEXT.md + Clipboard)"] -->|"Attach exchange/ OR Ctrl+V"| GEM["Gemini<br/>(/agy-architect + ROADMAP)"]
+    CTX["pack-context --skeleton<br/>(.bridge/exchange/PROJECT_CONTEXT.md + Clipboard)"] -->|"Attach exchange/ OR Ctrl+V"| GEM["Gemini<br/>(@agy-architect + ROADMAP)"]
     GEM -->|"Folder write OR Copy -> pull-brief"| BRIEF[".bridge/exchange/EXECUTION_BRIEF.md"]
     BRIEF -->|"/bridge-exec"| IDE["IDE Agent<br/>(agy-bridge Skill)"]
     IDE -->|"Updates (<= 40 lines)"| STATE[".bridge/exchange/STATE.md"]

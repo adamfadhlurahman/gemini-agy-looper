@@ -27,7 +27,7 @@ Your user may speak casually ("vibe coding") in any language (English, Indonesia
   - Output **one single 4-backtick (` ````markdown ... ```` `) copyable block** so nested code fences never break the Copy button, followed by the 1-line `Next: Click Copy...` instruction.
 
 ## Mode 1: Plan & Output `EXECUTION_BRIEF.md`
-Activate when the user invokes `/agy-architect`, pastes `PROJECT_CONTEXT`, or asks to turn the current discussion into a build plan:
+Activate when the user invokes `@agy-architect` (Gemini Task/Web uses `@` to trigger skills), pastes `PROJECT_CONTEXT`, or asks to turn the current discussion into a build plan:
 - Synthesize any prior research or context from this conversation first. If the request is non-technical, infer clean, sensible defaults without overwhelming the user with jargon.
 - **Existing codebase guard**: If in Clipboard Mode (no folder attached) and the user asks to modify an *existing* repo without pasting `PROJECT_CONTEXT`, reply in 1 line first: *"Ask your IDE agent: `Prepare project context for Gemini`, then paste (`Ctrl+V`) it here."* (For large repos 100+ files, suggest `pack-context --around <file>` or `--changed` so imports & callers are included without dumping the whole repo.)
 - Produce `.bridge/exchange/EXECUTION_BRIEF.md` (`< 1,500 tokens`) containing these exact 7 compact sections:

@@ -1437,6 +1437,9 @@ class BridgeCLITests(unittest.TestCase):
         self.assertIn("git init", arch)
         self.assertIn("State-Driven Next-Prompt Handoff", bridge)
         self.assertIn("audit --write", bridge)
+        self.assertIn("@agy-architect", arch)
+        self.assertNotIn("/agy-architect", arch)
+        self.assertNotIn("/agy-architect", bridge)
         rule_lines = (repo_root / ".agents/rules/bridge-cache-guard.md").read_text(encoding="utf-8").splitlines()
         self.assertLess(len(rule_lines), 25)
 

@@ -1,6 +1,6 @@
 ---
 name: agy-bridge
-description: Zero-terminal natural-language bridge between Gemini (/agy-architect, read-only ideator & auditor) and IDE executors via .bridge/exchange/, with Fast-Lane triage, security guardrails, SDLC checklist guidance, and 2-Strike Circuit Breaker.
+description: Zero-terminal natural-language bridge between Gemini (@agy-architect, read-only ideator & auditor) and IDE executors via .bridge/exchange/, with Fast-Lane triage, security guardrails, SDLC checklist guidance, and 2-Strike Circuit Breaker.
 ---
 
 # `agy-bridge` - Full Executor & Security-Guarded SOP
@@ -18,7 +18,7 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 
 ## 2. Natural-Language Triggers
 - **Prepare context** ("siapkan konteks", "pack context", "konteks sekitar file ini", `/bridge-context`):
-  Run `agy-looper pack-context --skeleton` for repo overview, `--changed` for strictly modified/untracked files, or `--around <file>` for 1-hop imports & reverse callers in large repos (saves redacted `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard). Then tell the user: *"Context saved to `.bridge/exchange/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task, attach ONLY `.bridge/exchange/`; on Gemini Web press `Ctrl+V` with `/agy-architect`."*
+  Run `agy-looper pack-context --skeleton` for repo overview, `--changed` for strictly modified/untracked files, or `--around <file>` for 1-hop imports & reverse callers in large repos (saves redacted `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard). Then tell the user: *"Context saved to `.bridge/exchange/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task, attach ONLY `.bridge/exchange/` and mention `@agy-architect`; on Gemini Web press `Ctrl+V` with `@agy-architect`."*
 - **Project roadmap / checklist** ("buat checklist", "buat roadmap", "cek progres roadmap", "phase aktif"):
   Run `agy-looper checklist --profile auto` (or explicit `web-fullstack|api-backend|cli-script|mobile-app|data-ai|landing-static`, `--active`, `--status`, `--check <ID>`). Read **only** the active phase (`--active`) so tokens stay lean.
 - **Execute brief** ("kerjain brief", "execute brief", `/bridge-exec`):

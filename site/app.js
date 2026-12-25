@@ -48,7 +48,7 @@ const TRANSPORT_DATA = {
         dir: "to-right",
         active: "ide",
         file: "pack-context --skeleton -> Clipboard (<= 8.000 chars)",
-        desc: "AGY menyalin struktur repo, STATE.md, dan skeleton kode bebas secret ke clipboard. Cukup tekan Ctrl+V bersama /agy-architect di Gemini Web.",
+        desc: "AGY menyalin struktur repo, STATE.md, dan skeleton kode bebas secret ke clipboard. Cukup tekan Ctrl+V bersama @agy-architect di Gemini.",
       },
       {
         dir: "to-left",
