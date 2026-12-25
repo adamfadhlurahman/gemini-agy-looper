@@ -29,7 +29,7 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
   1. Run `agy-looper pull-fix` (auto-detects Folder Mode disk edits and Clipboard Mode).
   2. Read `@.bridge/exchange/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/exchange/STATE.md`.
 - **Security audit & pre-commit hook** ("audit keamanan", "cek security", "pasang pre-commit hook", "scan sebelum deploy"):
-  Run `agy-looper audit` (or `audit --staged` for staged files only) and summarize any `CRITICAL`/`HIGH`/`MEDIUM` findings without printing raw secrets. On *"pasang hook"* / *"install hook"*, run `agy-looper hook install` (non-destructive; `hook status` / `hook uninstall` supported).
+  Run `agy-looper audit` (or `audit --staged` for staged files only). If `CRITICAL`/`HIGH` findings appear and handing off to Gemini, re-run with `agy-looper audit --write` first so `.bridge/exchange/AUDIT_PACKET.md` exists on disk. Never print raw secrets. On *"pasang hook"* / *"install hook"*, run `git init` if needed then `agy-looper hook install` (non-destructive; `hook status` / `hook uninstall` supported).
 - **Non-destructive upgrade** ("upgrade looper", "update bridge di repo ini"):
   Run `agy-looper upgrade` (refreshes agent skills/rules, `.bridge/run.py`, and ignore files while preserving `STATE.md`, `ROADMAP.md`, `DESIGN_TOKENS.md`, and active briefs).
 - **Branch mismatch warning**: If `pull-brief`, `pull-fix`, or `verify` prints `[WARN] Branch mismatch`, pause and confirm with the user (suggest `agy-looper handoff` or updating `Branch:` in `STATE.md`) before continuing.
@@ -42,7 +42,20 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - When running `agy-looper verify` on `EXECUTION_BRIEF.md` or `FIX_BLUEPRINT.md`, Strike 2 automatically writes `.bridge/exchange/ERROR_PACKET.md`, redacts secrets/PII/OS paths, copies to clipboard, and exits with code `2`.
 - Even in **Fast Lane** (`--cmd` or direct commands), if any build/lint/test fails **2 consecutive times** on the same issue, **STOP** editing immediately, run `agy-looper pack-error --log .bridge/internal/last_run.log --cmd "<failing_cmd>"` (or `agy-looper verify --cmd "<failing_cmd>"`), and tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard; paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*
 
-## 4. Proactive Next-Step Cue (Never Leave the User Hanging)
-After finishing `/bridge-exec`, `/bridge-fix`, or any noticeable Fast Lane build/UI milestone, ALWAYS close your response with a short, plain-language choice (matching the user's language):
-1. **Revisi kecil / lanjut di sini (Fast Lane):** Mention they can ask directly here for small UI/copy/bug tweaks.
-2. **Audit & review di Gemini:** Tell them to reply *"siapkan review untuk Gemini"* (`pack-state --review`, includes `agy-looper audit`) for a formal `APPROVED` / `CHANGES_REQUESTED` verdict.
+## 4. State-Driven Next-Prompt Handoff
+At any real **handoff boundary** (skip spam copy-paste boxes on pure Q&A or tiny 1-line Fast Lane tweaks; just add 1 brief optional line), end with **one** compact copyable block matching the user's language and filled with real context:
+````markdown
+**Next -> <Gemini Task | Gemini Web | New Chat | AGY>:**
+```text
+<1-2 sentence ready-to-paste prompt referencing actual slice, bug, or .bridge/exchange/ file>
+```
+````
+- **After `init`/`upgrade`/`checklist`/`hook install`:** Prompt Gemini to read `STATE.md` + active `ROADMAP.md` phase and draft the architecture & first `EXECUTION_BRIEF.md`.
+- **After `pack-context` (`--skeleton`/`--around`/`--changed`):** Folder Mode: read `.bridge/exchange/PROJECT_CONTEXT.md`; Clipboard Mode: press `Ctrl+V` and ask Gemini for `EXECUTION_BRIEF.md` on `<feature>`.
+- **After `bridge-exec`/`bridge-fix` passes `verify` (multi-file/Auth/DB/API):** Auto-run `agy-looper pack-state --review` (skip on Fast Lane 1-file tweaks so clipboard is respected), then prompt Gemini to audit `REVIEW_PACKET.md` and return `APPROVED` or `CHANGES_REQUESTED`.
+- **After 2-Strike Circuit Breaker:** Folder Mode: diagnose `.bridge/exchange/ERROR_PACKET.md`; Clipboard Mode: press `Ctrl+V` (`ERROR_PACKET.md` is on clipboard) and ask for `FIX_BLUEPRINT.md`.
+- **After `audit` finds `CRITICAL`/`HIGH`:** Run `agy-looper audit --write` first, then prompt Gemini to read `.bridge/exchange/AUDIT_PACKET.md` (or `REVIEW_PACKET.md`) and write `FIX_BLUEPRINT.md`.
+- **After `audit` is clean (`0 CRITICAL/HIGH`):** Prompt user to review `git diff` / commit `<feature>` and run `pack-context --changed` for the next slice.
+- **On Branch-Mismatch Warning:** Give a 1-line prompt to run `agy-looper handoff` or update `Branch:` in `STATE.md` to `<current_branch>`.
+- **After `rollback`:** Prompt Gemini to revise `EXECUTION_BRIEF.md` for `<slice>` avoiding `<issue>`.
+- **After `handoff`:** Target **New Chat** with: resume from `.bridge/exchange/HANDOFF_LATEST.md`, confirm locked decisions, and state the next step.

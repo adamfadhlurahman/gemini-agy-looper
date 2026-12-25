@@ -1414,6 +1414,32 @@ class BridgeCLITests(unittest.TestCase):
         self.assertEqual(cmds, expected)
         self.assertEqual(len(cmds), 16)
 
+    def test_mandatory_next_prompt_handoff_rules_present_and_synced(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        pairs = (
+            ("gemini-skill/agy-architect/SKILL.md", "gemini_agy_bridge/assets/gemini/SKILL.md"),
+            (".agents/skills/agy-bridge/SKILL.md", "gemini_agy_bridge/assets/agents/agy/SKILL.md"),
+            (".agents/skills/bridge-context/SKILL.md", "gemini_agy_bridge/assets/agents/agy/skill-bridge-context.md"),
+            (".agents/skills/bridge-exec/SKILL.md", "gemini_agy_bridge/assets/agents/agy/skill-bridge-exec.md"),
+            (".agents/skills/bridge-fix/SKILL.md", "gemini_agy_bridge/assets/agents/agy/skill-bridge-fix.md"),
+            (".agents/rules/bridge-cache-guard.md", "gemini_agy_bridge/assets/agents/agy/bridge-cache-guard.md"),
+        )
+        for src_rel, dst_rel in pairs:
+            self.assertEqual(
+                (repo_root / src_rel).read_bytes(),
+                (repo_root / dst_rel).read_bytes(),
+                f"Asset mismatch: {src_rel} != {dst_rel}",
+            )
+
+        arch = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        bridge = (repo_root / ".agents/skills/agy-bridge/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("State-Driven Next-Prompt Handoff", arch)
+        self.assertIn("git init", arch)
+        self.assertIn("State-Driven Next-Prompt Handoff", bridge)
+        self.assertIn("audit --write", bridge)
+        rule_lines = (repo_root / ".agents/rules/bridge-cache-guard.md").read_text(encoding="utf-8").splitlines()
+        self.assertLess(len(rule_lines), 25)
+
 
 if __name__ == "__main__":
     unittest.main()

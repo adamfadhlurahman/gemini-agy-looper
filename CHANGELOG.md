@@ -2,6 +2,12 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.6.1` (2026-12-25) - State-Driven Next-Prompt Handoff
+- Added compact **State-Driven Next-Prompt Handoff** guidance to `agy-architect/SKILL.md`, `agy-bridge/SKILL.md`, `bridge-{context,exec,fix}/SKILL.md`, and `claude`/`cursor`/`codex` adapters.
+- Emits **one** contextual, copy-ready `Next -> <App>` prompt block at real handoff boundaries (matching user language, Folder vs Clipboard aware) while skipping boilerplate copy boxes on pure Q&A or tiny Fast Lane edits.
+- Fixed edge cases before shipping: `git init` before `hook install` on new repos, `agy-looper audit --write` before referencing `AUDIT_PACKET.md`, no blind auto-commit after `APPROVED`, and kept `pack-state --review` auto-run scoped to multi-file/security slices.
+- Updated `README.md` (`5 modes` + full natural-language trigger list), bumped version in `pyproject.toml` + `__init__.py` to `0.6.1`, synced `site/index.html` (`51/51 tes`), and added `test_mandatory_next_prompt_handoff_rules_present_and_synced`.
+
 ## `v0.6.0` (2026-12-25) - Pre-Commit Guard, 1-Hop Context, Branch Guard, Upgrade & Design Tokens
 - Added **`audit --staged`** and **`agy-looper hook`** (`install`, `uninstall`, `status`, subcommand #15) for non-destructive Git pre-commit security checks. Uses marker-bounded injection (`# >>> agy-looper pre-commit >>>`), preserves existing user hooks, checks Python 3.10+ cleanly on Windows/POSIX (avoiding Store stubs and duplicate `||` retries), and propagates exit codes faithfully.
 - Added **`pack-context --changed`** (strict modified/untracked focus without README/package padding) and **`--around FILE...`** powered by `skeleton.resolve_neighborhood()` (1-hop forward imports + reverse callers; accurate Python AST & JS/TS/Vue/Svelte with `@/` alias, best-effort Dart/PHP/Rust, respects secret/data exclusions and `--max-chars`).

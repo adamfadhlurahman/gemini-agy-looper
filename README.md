@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.6.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `50/50` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.6.1):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `51/51` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -168,7 +168,7 @@ flowchart LR
 - **Deterministic Tracking**: Toggle any item cleanly via `--check P0.1` / `--uncheck P0.1`, inspect summary with `--status`, or bootstrap straight from `init --profile <name>`.
 
 ### Token & Turn Optimization
-- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (**4 modes:** Plan, Root-Cause Debug, Review & Iterate, Guided Project Builder) with `agy-bridge` `SKILL.md` for IDE agents.
+- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (**5 modes:** Plan, Root-Cause Debug, Formal Auditor, Guided Project Builder & Decision Gate, Session Handoff & Resume) with `agy-bridge` `SKILL.md` for IDE agents, plus **State-Driven Next-Prompt Handoff** copyable blocks at real transition boundaries.
 - **Auto-Managed `.antigravityignore`**: `init` automatically blocks `.bridge/internal/`, `snapshots/`, `last_run.log`, and outgoing packets (`PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`) so Antigravity never wastes quota re-scanning them.
 - **Fast Lane vs. Bridge Lane**: Keeps simple 1-file tweaks directly in AGY; delegates multi-file architecture, roadmap guidance, post-build reviews, and stubborn bugs to Gemini.
 - **Mechanical 2-Strike Circuit Breaker (`verify`)**: Parses `## Verification Command` & `## Target Files`, tracks consecutive failures in `.bridge/internal/strikes.json`, sets `PYTHONDONTWRITEBYTECODE=1`, checks scope drift, and **auto-triggers `pack-error` on Strike 2** (`exit 2`).
@@ -219,11 +219,13 @@ flowchart LR
 - *"Initialize gemini-agy-looper in this project with a web-fullstack roadmap."*
 - *"Check if gemini-agy-looper is ready."* (runs `doctor`)
 - *"Show the active roadmap phase."* / *"Mark P0.1 done."* (runs `checklist --active` / `--check P0.1`)
-- *"Prepare project context for Gemini."* (writes `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard)
+- *"Prepare project context for Gemini."* / *"Pack context around `src/app.py`."* / *"Pack changed files only."* (runs `pack-context --skeleton`, `--around`, or `--changed`)
 - *"Execute brief."* (accepts Folder Mode `EXECUTION_BRIEF.md` or unwraps clipboard, runs `verify`)
 - *"Apply fix."* (accepts Folder Mode `FIX_BLUEPRINT.md` or unwraps clipboard, runs `verify`)
-- *"Prepare review for Gemini."* / *"Siapkan review untuk Gemini."* (runs `pack-state --review`)
-- *"Pack state for handoff."* / *"Undo last brief."* / *"Show bridge stats."* / *"Copy Gemini skill to clipboard."*
+- *"Audit security."* / *"Scan staged changes."* / *"Install pre-commit hook."* (runs `audit`, `audit --staged`, or `hook install`)
+- *"Upgrade looper in this repo."* (non-destructive `upgrade`, preserves `STATE.md`, `ROADMAP.md`, `DESIGN_TOKENS.md`, and active briefs)
+- *"Prepare review for Gemini."* / *"Siapkan review untuk Gemini."* (runs `pack-state --review` with embedded security audit)
+- *"Save handoff."* / *"Resume from `HANDOFF_LATEST.md`."* / *"Undo last brief."* / *"Show bridge stats."* / *"Copy Gemini skill to clipboard."*
 
 ---
 

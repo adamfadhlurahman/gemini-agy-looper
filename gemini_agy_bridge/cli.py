@@ -2012,8 +2012,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         source_label = f" ({contract_kind})" if contract_path else ""
         print(f"[PASS]{source_label} `{cmd}` passed. Strike counter reset (0/2).")
         print(
-            'Next: Update .bridge/exchange/STATE.md, then ask the user if they want minor tweaks here '
-            '(Fast Lane) or to consult/revise via Gemini Web ("siapkan review untuk Gemini").'
+            "Next: Update .bridge/exchange/STATE.md, then run `pack-state --review` on multi-file/security "
+            "slices and end with a compact Next-Prompt handoff block (skip boilerplate boxes on tiny tweaks)."
         )
 
         if planned_targets and _is_git_repo(target):

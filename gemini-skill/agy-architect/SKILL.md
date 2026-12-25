@@ -82,6 +82,24 @@ Activate when the user wants to switch to a fresh chat ("save handoff", "mau new
 - **Save Handoff:** Keep `.bridge/exchange/STATE.md` as the single project ledger (no duplicate tracking). Ask the IDE agent to run `agy-looper handoff --note "<locked decision>" --next "<next step>"`, which produces a secret/PII-redacted `.bridge/exchange/HANDOFF_LATEST.md` (with `STATE.md`, active `ROADMAP.md` phase, numeric strike count, active contract summary, git snapshot, and a ready-to-paste prompt for the new chat).
 - **Resume in New Chat:** Read `.bridge/exchange/HANDOFF_LATEST.md` (or run `agy-looper handoff --resume`), reply with a compact 3-5 bullet orientation confirming locked decisions and next step, and re-read any target file before editing. Never dump raw logs or `.bridge/internal/` contents.
 
+## State-Driven Next-Prompt Handoff
+At any real **handoff or decision boundary** (skip for pure Q&A so chat stays lean), end with **one** compact copyable block matching the user's language, filled with actual slice/ID/bug/file context (no empty placeholders), plus at most 1 optional line:
+````markdown
+**Next -> <AGY | Gemini | New Chat>:**
+```text
+<1-2 sentence ready-to-paste prompt with real slice, roadmap ID, or .bridge/exchange/ file>
+```
+````
+- **New project (not initialized):** Tell AGY to run `git init` (if missing), `agy-looper init --profile <profile>`, `agy-looper hook install`, and pack initial context.
+- **Existing repo missing context:** Tell AGY to run `pack-context --skeleton` (or `--around <file>`).
+- **Phase 0-1 clarification needed:** Give a compact editable reply template (e.g., `DB=<Supabase/SQLite>, Hosting=<Vercel/Cloudflare>, MVP=<feature>. Proceed to EXECUTION_BRIEF.md.`).
+- **`EXECUTION_BRIEF.md` ready:** Tell AGY to run `pull-brief` (Folder Mode) or paste/execute (Clipboard Mode) for `<slice>`, then `verify`.
+- **`FIX_BLUEPRINT.md` ready / `CHANGES_REQUESTED`:** Tell AGY to apply `FIX_BLUEPRINT.md` for `<root cause>`, run `verify`, then prepare review again.
+- **`VERDICT: APPROVED` (more phases):** Tell AGY to check `<ID>`, run `audit --staged` + `git status`, prepare diff summary for user commit review (never auto-commit blindly), and pack context for next slice.
+- **`VERDICT: APPROVED` (final release):** Tell AGY to run `audit --strict`, verify all tests pass, and prepare release/deploy.
+- **Small non-sensitive tweak:** Give a 1-sentence Fast Lane prompt for AGY naming the exact target file.
+- **Long chat / post-resume:** Emit the `agy-looper handoff --note "..." --next "..."` prompt (or the matching active-state prompt above right after resume).
+
 ## Hard Rules
 - Keep outputs self-contained, unambiguous, and token-tight (`< 1,500` tokens for briefs, `< 1,000` tokens for fix blueprints).
 - Never instruct the IDE agent to scan the entire repository or write dynamic dates/checklists into `GEMINI.md` or `CLAUDE.md`.
