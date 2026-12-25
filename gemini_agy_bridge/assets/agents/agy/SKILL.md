@@ -43,13 +43,14 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - Even in **Fast Lane** (`--cmd` or direct commands), if any build/lint/test fails **2 consecutive times** on the same issue, **STOP** editing immediately, run `agy-looper pack-error --log .bridge/internal/last_run.log --cmd "<failing_cmd>"` (or `agy-looper verify --cmd "<failing_cmd>"`), and tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard; paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*
 
 ## 4. State-Driven Next-Prompt Handoff
-At any real **handoff boundary** (skip spam copy-paste boxes on pure Q&A or tiny 1-line Fast Lane tweaks; just add 1 brief optional line), end with **one** compact copyable block matching the user's language and filled with real context:
+At any real **handoff boundary** (skip spam copy-paste boxes on pure Q&A or tiny 1-line Fast Lane tweaks; just add 1 brief optional line), end with **one** compact copyable block matching the user's language, prefixed with the exact **`[#NN A->G | TYPE]`** tag printed by the CLI (`pack-context` -> `CTX`, `pack-state --review` -> `REV`, `pack-error`/Strike 2 -> `ERR`, `audit --write` -> `AUD`, `handoff` -> `HO`) backed by `Loop: #NN` in `.bridge/exchange/STATE.md`:
 ````markdown
 **Next -> <Gemini Task | Gemini Web | New Chat | AGY>:**
 ```text
-<1-2 sentence ready-to-paste prompt referencing actual slice, bug, or .bridge/exchange/ file>
+[#NN A->G | <CTX|REV|ERR|AUD|HO|RB>] <1-2 sentence ready-to-paste prompt referencing actual slice, bug, or .bridge/exchange/ file>
 ```
 ````
+*(If staying in AGY for a branch mismatch, use `[#NN A->A | BR]`.)*
 - **After `init`/`upgrade`/`checklist`/`hook install`:** Prompt Gemini to read `STATE.md` + active `ROADMAP.md` phase and draft the architecture & first `EXECUTION_BRIEF.md`.
 - **After `pack-context` (`--skeleton`/`--around`/`--changed`):** Folder Mode: read `.bridge/exchange/PROJECT_CONTEXT.md`; Clipboard Mode: press `Ctrl+V` and ask Gemini for `EXECUTION_BRIEF.md` on `<feature>`.
 - **After `bridge-exec`/`bridge-fix` passes `verify` (multi-file/Auth/DB/API):** Auto-run `agy-looper pack-state --review` (skip on Fast Lane 1-file tweaks so clipboard is respected), then prompt Gemini to audit `REVIEW_PACKET.md` and return `APPROVED` or `CHANGES_REQUESTED`.

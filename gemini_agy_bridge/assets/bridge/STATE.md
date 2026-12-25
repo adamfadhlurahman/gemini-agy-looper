@@ -1,5 +1,6 @@
 # STATE
 Branch: (unset)
+Loop: #00
 
 ## Completed
 - Initialized `.bridge/exchange/` (safe Gemini Task folder) and `.bridge/internal/`.

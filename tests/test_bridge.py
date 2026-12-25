@@ -1440,8 +1440,75 @@ class BridgeCLITests(unittest.TestCase):
         self.assertIn("@agy-architect", arch)
         self.assertNotIn("/agy-architect", arch)
         self.assertNotIn("/agy-architect", bridge)
+        self.assertIn("G->A", arch)
+        self.assertIn("A->G", bridge)
         rule_lines = (repo_root / ".agents/rules/bridge-cache-guard.md").read_text(encoding="utf-8").splitlines()
         self.assertLess(len(rule_lines), 25)
+
+    def test_state_loop_counter_and_directional_handoff_tags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(target)]), 0)
+            state_path = target / ".bridge" / "exchange" / "STATE.md"
+            self.assertIn("Loop: #00", state_path.read_text(encoding="utf-8"))
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                # 1. pack-context -> [#01 A->G | CTX]
+                buf1 = io.StringIO()
+                with redirect_stdout(buf1):
+                    self.assertEqual(cli.main(["pack-context", "--target", str(target)]), 0)
+                self.assertIn("[#01 A->G | CTX]", buf1.getvalue())
+                self.assertIn("[#01 A->G | CTX]", captured[-1])
+                self.assertIn("Loop: #01", state_path.read_text(encoding="utf-8"))
+
+                # 2. pull-brief -> [#02 G->A | BRIEF]
+                brief_file = target / "brief.md"
+                brief_file.write_text("# EXECUTION_BRIEF\n## Goal\nTest\n## Verification Command\n```bash\necho ok\n```\n", encoding="utf-8")
+                buf2 = io.StringIO()
+                with redirect_stdout(buf2):
+                    self.assertEqual(cli.main(["pull-brief", "--target", str(target), "--file", str(brief_file)]), 0)
+                self.assertIn("[#02 G->A | BRIEF]", buf2.getvalue())
+                self.assertIn("Loop: #02", state_path.read_text(encoding="utf-8"))
+
+                # 3. pack-state --review -> [#03 A->G | REV]
+                buf3 = io.StringIO()
+                with redirect_stdout(buf3):
+                    self.assertEqual(cli.main(["pack-state", "--target", str(target), "--review"]), 0)
+                self.assertIn("[#03 A->G | REV]", buf3.getvalue())
+                self.assertIn("[#03 A->G | REV]", captured[-1])
+
+                # 4. pack-error -> [#04 A->G | ERR]
+                log_file = target / "err.log"
+                log_file.write_text("Boom\n", encoding="utf-8")
+                buf4 = io.StringIO()
+                with redirect_stdout(buf4):
+                    self.assertEqual(cli.main(["pack-error", "--target", str(target), "--log", str(log_file)]), 0)
+                self.assertIn("[#04 A->G | ERR]", buf4.getvalue())
+                self.assertIn("[#04 A->G | ERR]", captured[-1])
+
+                # 5. handoff -> [#05 A->G | HO]
+                buf5 = io.StringIO()
+                with redirect_stdout(buf5):
+                    self.assertEqual(cli.main(["handoff", "--target", str(target), "--next", "Continue"]), 0)
+                self.assertIn("[#05 A->G | HO]", buf5.getvalue())
+                ho_text = (target / ".bridge" / "exchange" / "HANDOFF_LATEST.md").read_text(encoding="utf-8")
+                self.assertIn("> [#05 A->G | HO] Resume", ho_text)
+
+                # 6. audit --write with CRITICAL -> [#06 A->G | AUD]
+                (target / ".env").write_text("NEXT_PUBLIC_SECRET=verysecret123\n", encoding="utf-8")
+                buf6 = io.StringIO()
+                with redirect_stdout(buf6):
+                    self.assertEqual(cli.main(["audit", "--target", str(target), "--write"]), 1)
+                self.assertIn("[#06 A->G | AUD]", buf6.getvalue())
+                self.assertIn("[#06 A->G | AUD]", (target / ".bridge" / "exchange" / "AUDIT_PACKET.md").read_text(encoding="utf-8"))
+
+            # Legacy STATE.md without Loop: line still initializes cleanly to #01
+            state_path.write_text("# STATE\nBranch: main\n", encoding="utf-8")
+            self.assertEqual(cli._bump_state_loop(state_path), 1)
+            self.assertIn("Loop: #01", state_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

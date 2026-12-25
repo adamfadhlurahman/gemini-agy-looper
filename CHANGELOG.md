@@ -2,6 +2,18 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.6.2` (2026-12-25) - Sequential Directional Handoff Tags (`[#NN A->G | TYPE]`) & `@agy-architect`
+- Added deterministic **`Loop: #00`** tracking in `.bridge/exchange/STATE.md` (auto-inserted on legacy `STATE.md` files) and sequential directional tags across packets and CLI outputs:
+  - `pack-context` -> `[#NN A->G | CTX]`
+  - `pull-brief` / `pull-fix` -> `[#NN G->A | BRIEF]` / `[#NN G->A | FIX]`
+  - `pack-state --review` -> `[#NN A->G | REV]`
+  - `pack-error` / `verify` Strike 2 -> `[#NN A->G | ERR]`
+  - `handoff` -> `[#NN A->G | HO]` (also prefixes `Prompt Siap Tempel untuk Chat Baru`)
+  - `audit --write` (on `CRITICAL`/`HIGH`) -> `[#NN A->G | AUD]`
+- Updated `agy-architect/SKILL.md`, `agy-bridge/SKILL.md`, and `claude`/`cursor`/`codex` adapters to prefix every handoff prompt box with `[#NN A->G | TYPE]` / `[#NN G->A | TYPE]` (`G->G | Q` / `A->A | BR` when staying inside the same app).
+- Fixed Gemini Task/Web trigger syntax from `/agy-architect` to **`@agy-architect`** (`adda4d0` + regression test guard).
+- Added `test_state_loop_counter_and_directional_handoff_tags` (`52/52` unit tests).
+
 ## `v0.6.1` (2026-12-25) - State-Driven Next-Prompt Handoff
 - Added compact **State-Driven Next-Prompt Handoff** guidance to `agy-architect/SKILL.md`, `agy-bridge/SKILL.md`, `bridge-{context,exec,fix}/SKILL.md`, and `claude`/`cursor`/`codex` adapters.
 - Emits **one** contextual, copy-ready `Next -> <App>` prompt block at real handoff boundaries (matching user language, Folder vs Clipboard aware) while skipping boilerplate copy boxes on pure Q&A or tiny Fast Lane edits.

@@ -83,13 +83,14 @@ Activate when the user wants to switch to a fresh chat ("save handoff", "mau new
 - **Resume in New Chat:** Read `.bridge/exchange/HANDOFF_LATEST.md` (or run `agy-looper handoff --resume`), reply with a compact 3-5 bullet orientation confirming locked decisions and next step, and re-read any target file before editing. Never dump raw logs or `.bridge/internal/` contents.
 
 ## State-Driven Next-Prompt Handoff
-At any real **handoff or decision boundary** (skip for pure Q&A so chat stays lean), end with **one** compact copyable block matching the user's language, filled with actual slice/ID/bug/file context (no empty placeholders), plus at most 1 optional line:
+At any real **handoff or decision boundary** (skip for pure Q&A so chat stays lean), end with **one** compact copyable block matching the user's language, prefixed with a sequential directional tag **`[#NN G->A | TYPE]`** (read `Loop: #XX` from `STATE.md` or the incoming `[#XX A->G | ...]` tag and increment by `+1`, zero-padded 2 digits). Always fill actual slice/ID/bug/file context (no empty placeholders), plus at most 1 optional line:
 ````markdown
 **Next -> <AGY | Gemini | New Chat>:**
 ```text
-<1-2 sentence ready-to-paste prompt with real slice, roadmap ID, or .bridge/exchange/ file>
+[#NN G->A | <INIT|CTX|BRIEF|FIX|APPR|HO>] <1-2 sentence ready-to-paste prompt with real slice, roadmap ID, or .bridge/exchange/ file>
 ```
 ````
+*(For Phase 0-1 clarifications staying in Gemini, use `[#NN G->G | Q]` with the editable reply template.)*
 - **New project (not initialized):** Tell AGY to run `git init` (if missing), `agy-looper init --profile <profile>`, `agy-looper hook install`, and pack initial context.
 - **Existing repo missing context:** Tell AGY to run `pack-context --skeleton` (or `--around <file>`).
 - **Phase 0-1 clarification needed:** Give a compact editable reply template (e.g., `DB=<Supabase/SQLite>, Hosting=<Vercel/Cloudflare>, MVP=<feature>. Proceed to EXECUTION_BRIEF.md.`).

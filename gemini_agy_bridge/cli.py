@@ -74,6 +74,7 @@ UI_PROFILES = {"web-fullstack", "mobile-app", "landing-static"}
 HOOK_START = "# >>> agy-looper pre-commit >>>"
 HOOK_END = "# <<< agy-looper pre-commit <<<"
 _STATE_BRANCH_RE = re.compile(r"(?im)^branch:\s*([^\r\n]+)$")
+_STATE_LOOP_RE = re.compile(r"(?im)^loop:\s*#?(\d+)\s*$")
 _REAL_HEX_RE = re.compile(r"#[0-9A-Fa-f]{3,8}\b")
 
 INTERNAL_FILES = (
@@ -1230,6 +1231,13 @@ def _run_pack_error_internal(
     )
 
     out_path = exchange_dir / "ERROR_PACKET.md"
+    err_seq = _bump_state_loop(state_path)
+    err_tag = _format_handoff_tag(err_seq, "A->G", "ERR")
+    if packet.startswith("# ERROR_PACKET"):
+        first_nl = packet.find("\n")
+        if first_nl != -1:
+            packet = packet[: first_nl + 1] + f"\n**Handoff Tag:** `{err_tag}`\n" + packet[first_nl + 1 :]
+            packet = _truncate_text(packet, max_chars)
     out_path.write_text(packet, encoding="utf-8")
     copied, info = copy_to_clipboard(packet, use_osc52=use_osc52)
     _record_metrics(target, secrets_redacted=redactions)
@@ -1252,7 +1260,8 @@ def cmd_pack_error(args: argparse.Namespace) -> int:
         no_redact=args.no_redact,
         use_osc52=args.osc52,
     )
-    print(f"Wrote {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)")
+    err_tag = _format_handoff_tag(_read_state_loop(_exchange_dir(target) / "STATE.md"), "A->G", "ERR")
+    print(f"Wrote {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens) | Handoff tag: {err_tag}")
     if redactions:
         print(f"Redacted {redactions} potential secret(s).")
     if copied:
@@ -1417,8 +1426,10 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
 
     files_block = "\n\n".join(file_sections) if file_sections else "(no files selected)"
 
+    ctx_tag = _format_handoff_tag(_bump_state_loop(state_path), "A->G", "CTX")
     raw_packet = (
         "# PROJECT_CONTEXT\n\n"
+        f"**Handoff Tag:** `{ctx_tag}`\n\n"
         f"## Repository Tree (`{target.name}`)\n"
         f"```text\n{tree_text}\n```\n\n"
         "## Current State (.bridge/exchange/STATE.md)\n"
@@ -1450,7 +1461,8 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         folder_ctx_path = exchange_dir / "PROJECT_CONTEXT.md"
         folder_ctx_path.write_text(packet, encoding="utf-8")
         print(
-            f"Wrote {folder_ctx_path} for Folder Mode ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens)"
+            f"Wrote {folder_ctx_path} for Folder Mode ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens) "
+            f"| Handoff tag: {ctx_tag}"
         )
 
     copied, info = copy_to_clipboard(packet, use_osc52=args.osc52)
@@ -1544,8 +1556,10 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
         diff_section = (
             f"\n## Diff Stat\n```text\n{diff_stat_text}\n```\n" if diff_stat_text else ""
         )
+        rev_tag = _format_handoff_tag(_bump_state_loop(state_path), "A->G", "REV")
         summary = (
             "# BRIDGE_REVIEW_PACKET\n\n"
+            f"**Handoff Tag:** `{rev_tag}`\n\n"
             "## STATE.md\n"
             f"{state_text}\n\n"
             "## Git Status\n"
@@ -1556,6 +1570,7 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
         )
         summary = _truncate_text(summary, max_chars)
     else:
+        rev_tag = ""
         summary = (
             "# BRIDGE_STATE_HANDOFF\n\n"
             "## STATE.md\n"
@@ -1574,7 +1589,8 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
         review_path = exchange_dir / "REVIEW_PACKET.md"
         review_path.write_text(summary, encoding="utf-8")
         print(
-            f"Wrote {review_path} for Folder Mode ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens)"
+            f"Wrote {review_path} for Folder Mode ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens) "
+            f"| Handoff tag: {rev_tag}"
         )
 
     _record_metrics(target, secrets_redacted=redactions)
@@ -1672,9 +1688,11 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     note_section = f"\n## Locked Session Notes\n- {note}\n" if note else ""
 
     branch_line = f"- **Branch:** `{current_branch}`\n" if current_branch else ""
+    ho_tag = _format_handoff_tag(_bump_state_loop(state_path), "A->G", "HO")
     summary = (
         f"# Session Handoff: {proj_name}\n\n"
         f"- **Updated:** {now_iso}\n"
+        f"- **Handoff Tag:** `{ho_tag}`\n"
         f"{branch_line}"
         f"- **Source of Truth:** `.bridge/exchange/STATE.md` (single ledger, no duplicate tracking)\n"
         f"- **Circuit Breaker:** {strike_line}\n"
@@ -1690,7 +1708,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         "## 5. Next Step\n"
         f"- {next_step}\n\n"
         "## 6. Prompt Siap Tempel untuk Chat Baru\n"
-        "> Resume from `.bridge/exchange/HANDOFF_LATEST.md` (and re-read target files before editing). "
+        f"> {ho_tag} Resume from `.bridge/exchange/HANDOFF_LATEST.md` (and re-read target files before editing). "
         f"Next focus: {next_step}\n"
     )
     summary = _truncate_text(summary, max_chars)
@@ -1705,7 +1723,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
 
     print(
         f"Wrote {handoff_path} ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens), "
-        f"redacted {redactions} potential secret(s)."
+        f"redacted {redactions} potential secret(s). | Handoff tag: {ho_tag}"
     )
     if getattr(args, "print", False):
         print("\n" + summary)
@@ -1824,9 +1842,11 @@ def _pull_to_bridge(
         _record_contract_hash(target, filename, disk_content)
         _record_metrics(target, **{metric_key: 1})
         snaps = _snapshot_contract_targets(target, disk_content, filename)
+        pull_kind = "BRIEF" if filename == "EXECUTION_BRIEF.md" else "FIX"
+        pull_tag = _format_handoff_tag(_bump_state_loop(exchange_dir / "STATE.md"), "G->A", pull_kind)
         print(
             f"Accepted {dst_path} on disk (Folder Mode, {len(disk_content)} chars, "
-            f"~{_estimate_tokens(disk_content)} tokens; saved {snaps} snapshot file(s))."
+            f"~{_estimate_tokens(disk_content)} tokens; saved {snaps} snapshot file(s)). | Handoff tag: {pull_tag}"
         )
         return 0
 
@@ -1845,10 +1865,12 @@ def _pull_to_bridge(
                 _record_contract_hash(target, filename, disk_content)
                 _record_metrics(target, **{metric_key: 1})
                 snaps = _snapshot_contract_targets(target, disk_content, filename)
+                pull_kind = "BRIEF" if filename == "EXECUTION_BRIEF.md" else "FIX"
+                pull_tag = _format_handoff_tag(_bump_state_loop(exchange_dir / "STATE.md"), "G->A", pull_kind)
                 print(
                     f"Detected updated {dst_path} written directly on disk (Folder Mode, "
                     f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens; "
-                    f"saved {snaps} snapshot file(s))."
+                    f"saved {snaps} snapshot file(s)). | Handoff tag: {pull_tag}"
                 )
                 return 0
             print(
@@ -1868,10 +1890,12 @@ def _pull_to_bridge(
             _record_contract_hash(target, filename, disk_content)
             _record_metrics(target, **{metric_key: 1})
             snaps = _snapshot_contract_targets(target, disk_content, filename)
+            pull_kind = "BRIEF" if filename == "EXECUTION_BRIEF.md" else "FIX"
+            pull_tag = _format_handoff_tag(_bump_state_loop(exchange_dir / "STATE.md"), "G->A", pull_kind)
             print(
                 f"Detected updated {dst_path} written directly on disk (Folder Mode, "
                 f"{len(disk_content)} chars, ~{_estimate_tokens(disk_content)} tokens; "
-                f"saved {snaps} snapshot file(s))."
+                f"saved {snaps} snapshot file(s)). | Handoff tag: {pull_tag}"
             )
             return 0
 
@@ -1903,10 +1927,12 @@ def _pull_to_bridge(
     _record_contract_hash(target, filename, normalized)
     _record_metrics(target, **{metric_key: 1})
     snaps = _snapshot_contract_targets(target, normalized, filename)
+    pull_kind = "BRIEF" if filename == "EXECUTION_BRIEF.md" else "FIX"
+    pull_tag = _format_handoff_tag(_bump_state_loop(exchange_dir / "STATE.md"), "G->A", pull_kind)
     print(
         f"Wrote {dst_path} from {source_desc} "
         f"({len(normalized)} chars, ~{_estimate_tokens(normalized)} tokens; "
-        f"saved {snaps} snapshot file(s))."
+        f"saved {snaps} snapshot file(s)). | Handoff tag: {pull_tag}"
     )
     return 0
 
@@ -2092,10 +2118,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
         use_osc52=args.osc52,
     )
     _record_metrics(target, breakers_triggered=1)
+    err_tag = _format_handoff_tag(_read_state_loop(exchange_dir / "STATE.md"), "A->G", "ERR")
     print(f"[STOP] 2-STRIKE CIRCUIT BREAKER TRIGGERED ({new_count}/2 consecutive failures on `{cmd}`).")
     print(
         f"- Wrote {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens), "
-        f"redacted {redactions} secret(s)."
+        f"redacted {redactions} secret(s). | Handoff tag: {err_tag}"
     )
     if copied:
         print(f"- Copied ERROR_PACKET.md to clipboard via {info}.")
@@ -2437,6 +2464,41 @@ def _read_state_branch(state_path: Path) -> str | None:
     return val
 
 
+def _read_state_loop(state_path: Path) -> int:
+    """Return current integer loop sequence from STATE.md `Loop: #N` (0 if unset/missing)."""
+    if not state_path.is_file():
+        return 0
+    m = _STATE_LOOP_RE.search(_read_text_smart(state_path))
+    return int(m.group(1)) if m else 0
+
+
+def _bump_state_loop(state_path: Path) -> int:
+    """Increment `Loop: #N` in STATE.md (inserting after Branch:/# STATE if missing) and return new N."""
+    if not state_path.is_file():
+        return 1
+    text = _read_text_smart(state_path)
+    m = _STATE_LOOP_RE.search(text)
+    next_num = (int(m.group(1)) if m else 0) + 1
+    loop_line = f"Loop: #{next_num:02d}"
+    if m:
+        updated = _STATE_LOOP_RE.sub(loop_line, text, count=1)
+    else:
+        lines = text.splitlines()
+        insert_at = 0
+        for idx, ln in enumerate(lines[:6]):
+            if ln.lstrip().startswith("#") or ln.lower().startswith("branch:"):
+                insert_at = idx + 1
+        lines.insert(insert_at, loop_line)
+        updated = "\n".join(lines).rstrip("\r\n") + "\n"
+    state_path.write_text(updated, encoding="utf-8")
+    return next_num
+
+
+def _format_handoff_tag(seq: int, direction: str, kind: str) -> str:
+    """Format sequential directional handoff tag, e.g. `[#04 A->G | REV]`."""
+    return f"[#{seq:02d} {direction} | {kind}]"
+
+
 def _set_state_branch_if_unset(state_path: Path, branch: str | None) -> bool:
     """Fill `Branch:` in STATE.md only when missing or placeholder (never overwrites a real branch)."""
     if not branch or not state_path.is_file():
@@ -2726,14 +2788,21 @@ def cmd_audit(args: argparse.Namespace) -> int:
         exchange_dir = _exchange_dir(target)
         exchange_dir.mkdir(parents=True, exist_ok=True)
         packet_path = exchange_dir / "AUDIT_PACKET.md"
+        aud_tag = ""
+        counts = result.counts()
+        if counts["CRITICAL"] > 0 or counts["HIGH"] > 0:
+            aud_tag = _format_handoff_tag(_bump_state_loop(exchange_dir / "STATE.md"), "A->G", "AUD")
+        tag_line = f"**Handoff Tag:** `{aud_tag}`\n\n" if aud_tag else ""
         packet_text = (
             "# AUDIT_PACKET\n\n"
+            f"{tag_line}"
             f"{format_audit_summary_md(result, max_lines=max(20, result.total_found + 4))}\n"
         )
         safe_packet, _ = redact_secrets(packet_text)
         packet_path.write_text(safe_packet, encoding="utf-8")
         stream = sys.stderr if getattr(args, "json", False) else sys.stdout
-        print(f"Wrote redacted audit summary to {packet_path}", file=stream)
+        suffix = f" | Handoff tag: {aud_tag}" if aud_tag else ""
+        print(f"Wrote redacted audit summary to {packet_path}{suffix}", file=stream)
 
     if getattr(args, "json", False):
         print(json.dumps(format_audit_json(result), indent=2))
