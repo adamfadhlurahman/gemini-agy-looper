@@ -1,12 +1,13 @@
 ---
-description: Execute .bridge/exchange/EXECUTION_BRIEF.md or .bridge/exchange/FIX_BLUEPRINT.md with natural-language triggers, Fast-Lane triage, SDLC checklist guidance, .bridge/run.py fallback, and 2-Strike Circuit Breaker.
+description: Execute .bridge/exchange/EXECUTION_BRIEF.md or FIX_BLUEPRINT.md with role boundary, security guardrails, zero-terminal triggers, and 2-Strike Circuit Breaker.
 alwaysApply: false
 ---
 
 # `.bridge/exchange/` Bridge Contract
 
-- **Fast Lane**: Execute simple, clear 1-file edits directly without requiring a Gemini brief.
-- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton`, `checklist`, `pull-brief`, `pull-fix`, `verify`, or `pack-state --review` (`pull-brief`/`pull-fix` auto-detect both Gemini Task Folder Mode disk edits in `.bridge/exchange/` and Clipboard Mode).
-- **Scoped Reads**: Read `.bridge/exchange/EXECUTION_BRIEF.md` (or `FIX_BLUEPRINT.md`) and `.bridge/exchange/STATE.md` plus named target files only (ignore `.bridge/internal/`). Keep `AGENTS.md` / `.cursorrules` static; track progress in `.bridge/exchange/STATE.md` (<= 40 lines).
-- **Proactive Next-Step Cue**: After completing a build or fix, always offer the user two clear options: minor tweaks directly here (Fast Lane), or *"prepare review for Gemini"* (`agy-looper pack-state --review`) to copy the latest result for Gemini Web review/revisions.
-- **2-Strike Circuit Breaker**: Run `agy-looper verify` to enforce the 2-Strike Circuit Breaker automatically (exits `2` and copies `ERROR_PACKET.md` on the 2nd consecutive failure; stop editing immediately and hand off to Gemini Web).
+- **Role Boundary & Fast Lane**: You are the Full Executor (Gemini is read-only Ideator & Auditor). Execute simple, clear 1-file tweaks directly; logic/config changes touching auth, DB/RLS, payment/webhook, CORS/headers, secrets, or new dependencies require `EXECUTION_BRIEF.md`.
+- **Safety Guardrails**: Verify new package names (anti-slopsquatting). Never run destructive DB/cloud/Git commands without explicit user confirmation.
+- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton`, `checklist --profile auto`, `audit`, `handoff`, `pull-brief`, `pull-fix`, `verify`, or `pack-state --review`.
+- **Scoped Reads**: Read `.bridge/exchange/EXECUTION_BRIEF.md` (or `FIX_BLUEPRINT.md`) and `.bridge/exchange/STATE.md` plus named target files only (ignore `.bridge/internal/`). Respect `## Out of Scope` and `## Security Invariants`. Keep `AGENTS.md` / `.cursorrules` static.
+- **Proactive Next-Step Cue**: After completing a build or fix, offer minor tweaks directly here (Fast Lane), or *"prepare review for Gemini"* (`pack-state --review`, includes `agy-looper audit`) for a formal `APPROVED` / `CHANGES_REQUESTED` verdict.
+- **2-Strike Circuit Breaker**: Run `agy-looper verify` (exits `2` and copies `ERROR_PACKET.md` on the 2nd consecutive failure; stop editing immediately and hand off to Gemini Web).

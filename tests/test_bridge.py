@@ -1,5 +1,8 @@
 import ast
 import base64
+from contextlib import redirect_stdout
+import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -15,6 +18,12 @@ from gemini_agy_bridge import cli, clipboard, redactor  # noqa: E402
 
 
 class BridgeCLITests(unittest.TestCase):
+    @staticmethod
+    def _init_git(target: Path) -> None:
+        subprocess.run(["git", "init"], cwd=target, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=target, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=target, check=True, capture_output=True)
+
     def test_zero_external_dependencies(self) -> None:
         py_files = list((REPO_ROOT / "gemini_agy_bridge").rglob("*.py")) + [
             REPO_ROOT / "scripts" / "bridge.py"
@@ -974,6 +983,225 @@ class BridgeCLITests(unittest.TestCase):
                 rc_res = cli.main(["handoff", "--target", str(target), "--resume"])
                 self.assertEqual(rc_res, 0)
                 self.assertIn("Finish parser tests", captured[-1])
+
+    def test_audit_detects_client_exposed_secret_env(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            (target / ".env").write_text(
+                "NEXT_PUBLIC_SUPABASE_ANON_KEY=public-anon-value\n"
+                "NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=super-secret-role-value\n"
+                "SUPABASE_KEY=sb_secret_1234567890abcdef1234\n",
+                encoding="utf-8",
+            )
+            res = security.audit_project(target)
+            sec001 = [f for f in res.findings if f.rule_id == "SEC-001"]
+            self.assertEqual(len(sec001), 2)
+            self.assertTrue(all(f.severity == "CRITICAL" for f in sec001))
+            rendered = security.format_audit_text(res)
+            self.assertNotIn("super-secret-role-value", rendered)
+            self.assertNotIn("sb_secret_1234567890abcdef1234", rendered)
+            self.assertNotIn("NEXT_PUBLIC_SUPABASE_ANON_KEY", rendered)
+
+    def test_audit_detects_tracked_env_file(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._init_git(target)
+            (target / ".env").write_text("APP_MODE=dev\n", encoding="utf-8")
+            (target / ".env.example").write_text("APP_MODE=\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".env", ".env.example"], cwd=target, check=True)
+
+            res = security.audit_project(target)
+            sec002 = [f for f in res.findings if f.rule_id == "SEC-002"]
+            self.assertEqual(len(sec002), 1)
+            self.assertEqual(sec002[0].path, ".env")
+            self.assertEqual(sec002[0].severity, "CRITICAL")
+
+    def test_audit_detects_sql_missing_rls_and_permissive_policy(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            supa_dir = target / "supabase" / "migrations"
+            supa_dir.mkdir(parents=True)
+            (supa_dir / "001_init.sql").write_text(
+                "CREATE TABLE profiles (id uuid primary key);\n"
+                "CREATE TABLE catalog (id uuid primary key); -- agy-audit: ignore\n"
+                "CREATE TABLE notes (id uuid primary key, user_id uuid);\n"
+                "ALTER TABLE notes ENABLE ROW LEVEL SECURITY;\n"
+                "CREATE POLICY open_notes ON notes FOR SELECT USING (true);\n"
+                "CREATE POLICY open_catalog ON catalog FOR SELECT USING (true); -- public-intentionally\n",
+                encoding="utf-8",
+            )
+            res = security.audit_project(target)
+            sec003 = [f for f in res.findings if f.rule_id == "SEC-003"]
+            msgs = "\n".join(f.message for f in sec003)
+            self.assertIn("profiles", msgs)
+            self.assertNotIn("catalog", msgs)
+            self.assertTrue(any("USING (true)" in f.message for f in sec003))
+            self.assertEqual(len([f for f in sec003 if f.severity == "CRITICAL"]), 2)
+
+            # Plain non-Supabase local SQLite schema should NOT scream CRITICAL missing RLS
+            with tempfile.TemporaryDirectory() as tmp2:
+                local_db = Path(tmp2)
+                (local_db / "schema.sql").write_text(
+                    "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);\n",
+                    encoding="utf-8",
+                )
+                res_local = security.audit_project(local_db)
+                self.assertFalse(res_local.supabase_detected)
+                self.assertEqual(res_local.counts()["CRITICAL"], 0)
+
+    def test_audit_detects_hardcoded_secret_without_leaking_value(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            fake_key = "sk-proj-" + ("A" * 24)
+            (target / "config.py").write_text(f'OPENAI_KEY = "{fake_key}"\n', encoding="utf-8")
+            (target / "tests").mkdir()
+            (target / "tests" / "test_cfg.py").write_text(f'KEY = "{fake_key}"\n', encoding="utf-8")
+
+            res = security.audit_project(target)
+            sec004 = [f for f in res.findings if f.rule_id == "SEC-004"]
+            self.assertEqual(len(sec004), 1)
+            self.assertEqual(sec004[0].path, "config.py")
+            self.assertNotIn(fake_key, security.format_audit_text(res))
+
+    def test_audit_detects_dangerous_code_patterns_and_cors(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            (target / "app.py").write_text(
+                "import subprocess\n"
+                "DEBUG = True\n"
+                "subprocess.run('echo hi', shell=True)\n"
+                "app.add_middleware(\n"
+                "    allow_origins=['*'],\n"
+                "    allow_credentials=True,\n"
+                ")\n",
+                encoding="utf-8",
+            )
+            (target / "view.tsx").write_text(
+                "export const X = () => <div dangerouslySetInnerHTML={{ __html: html }} />;\n",
+                encoding="utf-8",
+            )
+            (target / "safe.py").write_text(
+                "import subprocess\n"
+                "subprocess.run('echo ok', shell=True)  # agy-audit: ignore\n",
+                encoding="utf-8",
+            )
+            res = security.audit_project(target)
+            rules = {(f.rule_id, f.path) for f in res.findings}
+            self.assertIn(("SEC-005", "app.py"), rules)
+            self.assertIn(("SEC-005", "view.tsx"), rules)
+            self.assertNotIn(("SEC-005", "safe.py"), rules)
+            sec006_app = [f for f in res.findings if f.rule_id == "SEC-006" and f.path == "app.py"]
+            self.assertEqual(len(sec006_app), 2)
+
+    def test_audit_detects_new_dependency_diff(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._init_git(target)
+            req = target / "requirements.txt"
+            req.write_text("requests==2.32.0\n", encoding="utf-8")
+            subprocess.run(["git", "add", "requirements.txt"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=target, check=True, capture_output=True)
+            req.write_text("requests==2.32.0\nsome-new-pkg==1.0.0\n", encoding="utf-8")
+
+            res = security.audit_project(target)
+            sec008 = [f for f in res.findings if f.rule_id == "SEC-008"]
+            self.assertEqual(len(sec008), 1)
+            self.assertIn("some-new-pkg", sec008[0].message)
+
+    def test_audit_exit_codes_json_and_write_packet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            # No .git -> MEDIUM only (SEC-007)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_normal = cli.main(["audit", "--target", str(target)])
+            self.assertEqual(rc_normal, 0)
+
+            buf_strict = io.StringIO()
+            with redirect_stdout(buf_strict):
+                rc_strict = cli.main(["audit", "--target", str(target), "--strict"])
+            self.assertEqual(rc_strict, 1)
+
+            fake_secret = "sb_secret_" + ("Z" * 20)
+            (target / ".env").write_text(f"MY_KEY={fake_secret}\n", encoding="utf-8")
+            buf_json = io.StringIO()
+            with redirect_stdout(buf_json):
+                rc_crit = cli.main(["audit", "--target", str(target), "--json", "--write"])
+            self.assertEqual(rc_crit, 1)
+            payload = json.loads(buf_json.getvalue())
+            self.assertGreaterEqual(payload["counts"]["CRITICAL"], 1)
+            self.assertNotIn(fake_secret, buf_json.getvalue())
+            packet = target / ".bridge" / "exchange" / "AUDIT_PACKET.md"
+            self.assertTrue(packet.is_file())
+            self.assertNotIn(fake_secret, packet.read_text(encoding="utf-8"))
+
+    def test_pack_state_review_embeds_security_audit_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(target)]), 0)
+            (target / "app.py").write_text("DEBUG = True\n", encoding="utf-8")
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(["pack-state", "--target", str(target), "--review"])
+            self.assertEqual(rc, 0)
+            review_file = target / ".bridge" / "exchange" / "REVIEW_PACKET.md"
+            text = review_file.read_text(encoding="utf-8")
+            self.assertIn("## Automated Security Audit", text)
+            self.assertIn("SEC-006", text)
+
+    def test_skill_assets_sync_role_boundary_and_roadmap_gates(self) -> None:
+        from gemini_agy_bridge import roadmap, security
+
+        repo_root = Path(__file__).resolve().parent.parent
+        pairs = (
+            ("gemini-skill/agy-architect/SKILL.md", "gemini_agy_bridge/assets/gemini/SKILL.md"),
+            (".agents/skills/agy-bridge/SKILL.md", "gemini_agy_bridge/assets/agents/agy/SKILL.md"),
+            (".agents/rules/bridge-cache-guard.md", "gemini_agy_bridge/assets/agents/agy/bridge-cache-guard.md"),
+        )
+        for src_rel, dst_rel in pairs:
+            src_bytes = (repo_root / src_rel).read_bytes()
+            dst_bytes = (repo_root / dst_rel).read_bytes()
+            self.assertEqual(src_bytes, dst_bytes, f"Out of sync: {src_rel} != {dst_rel}")
+
+        arch_text = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Strict Role Boundary", arch_text)
+        self.assertIn("VERDICT: APPROVED", arch_text)
+        self.assertIn("VERDICT: CHANGES_REQUESTED", arch_text)
+        self.assertIn("report audit verdicts right in chat", arch_text)
+
+        bridge_text = (repo_root / ".agents/skills/agy-bridge/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Fast-Lane Security Exclusion", bridge_text)
+        self.assertIn("Anti-Slopsquatting", bridge_text)
+        self.assertIn("agy-looper audit", bridge_text)
+
+        web_rm = roadmap.render_roadmap("web-fullstack")
+        api_rm = roadmap.render_roadmap("api-backend")
+        self.assertIn("RLS", web_rm)
+        self.assertIn("agy-looper audit", web_rm)
+        self.assertIn("Cloudflare", web_rm)
+        self.assertIn("agy-looper audit", api_rm)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "next.config.ts").write_text("export default {};\n", encoding="utf-8")
+            (t / "supabase").mkdir()
+            self.assertEqual(security.detect_project_profile(t), "web-fullstack")
+            self.assertEqual(cli.main(["checklist", "--target", str(t), "--profile", "auto"]), 0)
+            self.assertIn("PROJECT_ROADMAP (web-fullstack)", (t / ".bridge/exchange/ROADMAP.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

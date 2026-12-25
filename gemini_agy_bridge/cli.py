@@ -23,6 +23,13 @@ from .roadmap import (
     render_roadmap,
     toggle_item as toggle_roadmap_item,
 )
+from .security import (
+    audit_project,
+    detect_project_profile,
+    format_audit_json,
+    format_audit_summary_md,
+    format_audit_text,
+)
 from .skeleton import extract_skeleton
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
@@ -474,6 +481,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     roadmap_created = False
     profile = getattr(args, "profile", None)
+    detected_profile = detect_project_profile(target)
+    if profile == "auto":
+        profile = detected_profile
     if profile:
         try:
             roadmap_text = render_roadmap(profile)
@@ -484,6 +494,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         if args.force or not roadmap_path.exists():
             roadmap_path.write_text(roadmap_text, encoding="utf-8")
             roadmap_created = True
+    elif not (exchange_dir / "ROADMAP.md").exists():
+        print(
+            f"- Detected project profile: {detected_profile} "
+            "(run `agy-looper checklist --profile auto` to generate ROADMAP.md)."
+        )
 
     # Archive deprecated .agents/workflows/bridge-*.md if upgrading from an older install
     archived_workflows: list[str] = []
@@ -649,7 +664,7 @@ def _collect_error_output(args: argparse.Namespace, target: Path) -> tuple[str, 
         cmd_env = os.environ.copy()
         cmd_env.update(extra_env)
         try:
-            proc = subprocess.run(
+            proc = subprocess.run(  # agy-audit: ignore (intentional shell execution for user pack-error --cmd)
                 run_cmd,
                 shell=True,
                 cwd=target,
@@ -1444,6 +1459,8 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
             blocks.append(block)
             budget -= len(block)
 
+        audit_res = audit_project(target, max_findings=20)
+        audit_section = f"\n## Automated Security Audit\n{format_audit_summary_md(audit_res, max_lines=20)}\n"
         changed_section = "\n\n".join(blocks) if blocks else "(no changed source files detected)"
         diff_section = (
             f"\n## Diff Stat\n```text\n{diff_stat_text}\n```\n" if diff_stat_text else ""
@@ -1454,7 +1471,8 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
             f"{state_text}\n\n"
             "## Git Status\n"
             f"```text\n{git_status}\n```\n"
-            f"{diff_section}\n"
+            f"{diff_section}"
+            f"{audit_section}\n"
             f"## Changed / Key Files\n{changed_section}\n"
         )
         summary = _truncate_text(summary, max_chars)
@@ -1859,7 +1877,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     verify_env.update(extra_env)
     verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # agy-audit: ignore (intentional shell execution for contract Verification Command)
             run_cmd,
             shell=True,
             cwd=target,
@@ -1937,6 +1955,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     f"[WARN] .bridge/exchange/STATE.md has {state_lines} lines (> 45); "
                     "trim old entries to keep context tight."
                 )
+        quick_sec = audit_project(target, only_rules={"SEC-001", "SEC-002"}, max_findings=5)
+        if quick_sec.counts()["CRITICAL"] > 0:
+            first_hit = quick_sec.findings[0]
+            print(
+                f"[WARN] Security check found {quick_sec.counts()['CRITICAL']} CRITICAL secret issue(s) "
+                f"(e.g., {first_hit.rule_id} in {first_hit.path}). Run `agy-looper audit`."
+            )
         return 0
 
     prev = _load_json(strikes_path, {"cmd": "", "count": 0, "last_exit": 0})
@@ -2131,7 +2156,9 @@ def cmd_checklist(args: argparse.Namespace) -> int:
         print(format_active_phase(_read_text_smart(roadmap_path)))
         return 0
 
-    profile = getattr(args, "profile", None) or "web-fullstack"
+    profile = getattr(args, "profile", None) or "auto"
+    if profile == "auto":
+        profile = detect_project_profile(target)
     if roadmap_path.is_file() and not getattr(args, "force", False):
         text = _read_text_smart(roadmap_path)
         print(f"Existing roadmap kept at {roadmap_path} (pass --force to overwrite).")
@@ -2168,7 +2195,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if _is_git_repo(target):
         print(f"[OK] Git repository: {target}")
     else:
-        print(f"[INFO] Git repository: not initialized in {target} (optional; diffs omitted)")
+        print(
+            f"[WARN] Git repository: not initialized in {target}. "
+            "Run `git init` before major builds (rollback keeps 1 snapshot only)."
+        )
 
     bridge_dir = _bridge_dir(target)
     exchange_dir = _exchange_dir(target)
@@ -2275,7 +2305,42 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if roadmap_file.is_file():
         print(f"[OK] {format_roadmap_status(_read_text_smart(roadmap_file)).splitlines()[0]}")
 
+    audit_res = audit_project(target, max_findings=20)
+    ac = audit_res.counts()
+    sev_tag = "WARN" if (ac["CRITICAL"] > 0 or ac["HIGH"] > 0) else "OK"
+    print(
+        f"[{sev_tag}] Security audit: CRITICAL={ac['CRITICAL']} HIGH={ac['HIGH']} MEDIUM={ac['MEDIUM']} "
+        "(run `agy-looper audit` for details)"
+    )
+
     return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Run deterministic stdlib security & hygiene audit (SEC-001..SEC-008)."""
+    target = Path(args.target).resolve()
+    result = audit_project(target, max_findings=max(1, int(args.max_findings)))
+    strict = bool(getattr(args, "strict", False))
+
+    if getattr(args, "write", False):
+        exchange_dir = _exchange_dir(target)
+        exchange_dir.mkdir(parents=True, exist_ok=True)
+        packet_path = exchange_dir / "AUDIT_PACKET.md"
+        packet_text = (
+            "# AUDIT_PACKET\n\n"
+            f"{format_audit_summary_md(result, max_lines=max(20, result.total_found + 4))}\n"
+        )
+        safe_packet, _ = redact_secrets(packet_text)
+        packet_path.write_text(safe_packet, encoding="utf-8")
+        stream = sys.stderr if getattr(args, "json", False) else sys.stdout
+        print(f"Wrote redacted audit summary to {packet_path}", file=stream)
+
+    if getattr(args, "json", False):
+        print(json.dumps(format_audit_json(result), indent=2))
+    else:
+        print(format_audit_text(result))
+
+    return result.exit_code(strict=strict)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2295,8 +2360,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_init.add_argument(
         "--profile",
-        choices=tuple(ROADMAP_PROFILES.keys()),
-        help="Optional SDLC roadmap profile to generate .bridge/exchange/ROADMAP.md.",
+        choices=("auto", *ROADMAP_PROFILES.keys()),
+        help="Optional SDLC roadmap profile (or 'auto' to detect) for .bridge/exchange/ROADMAP.md.",
     )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing .bridge/ files.")
     p_init.set_defaults(func=cmd_init)
@@ -2440,8 +2505,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_cl.add_argument(
         "--profile",
-        choices=tuple(ROADMAP_PROFILES.keys()),
-        help="Roadmap profile (default: web-fullstack when creating).",
+        choices=("auto", *ROADMAP_PROFILES.keys()),
+        help="Roadmap profile (or 'auto' to detect from project files).",
     )
     p_cl.add_argument("--list-profiles", action="store_true", help="List available project profiles.")
     p_cl.add_argument("--status", action="store_true", help="Show phase-by-phase progress summary.")
@@ -2462,6 +2527,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc = subparsers.add_parser("doctor", help="Check Python, clipboard, git, and .bridge/ readiness.")
     p_doc.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_doc.set_defaults(func=cmd_doctor)
+
+    p_aud = subparsers.add_parser(
+        "audit",
+        help="Run zero-dependency static security & hygiene checks (SEC-001..SEC-008).",
+    )
+    p_aud.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_aud.add_argument("--json", action="store_true", help="Output redacted findings as JSON.")
+    p_aud.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit with code 1 on MEDIUM findings too (default: CRITICAL/HIGH only).",
+    )
+    p_aud.add_argument(
+        "--write",
+        action="store_true",
+        help="Write redacted summary to .bridge/exchange/AUDIT_PACKET.md.",
+    )
+    p_aud.add_argument(
+        "--max-findings",
+        type=int,
+        default=50,
+        help="Maximum findings to display (default: 50).",
+    )
+    p_aud.set_defaults(func=cmd_audit)
 
     return parser
 

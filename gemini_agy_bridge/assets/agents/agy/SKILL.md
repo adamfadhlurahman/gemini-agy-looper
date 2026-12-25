@@ -1,38 +1,45 @@
 ---
 name: agy-bridge
-description: Zero-terminal natural-language bridge between Gemini Web (/agy-architect) and IDE agents via .bridge/exchange/, with Fast-Lane triage, SDLC checklist guidance, Orchestrator/Flash model tips, and 2-Strike Circuit Breaker.
+description: Zero-terminal natural-language bridge between Gemini (/agy-architect, read-only ideator & auditor) and IDE executors via .bridge/exchange/, with Fast-Lane triage, security guardrails, SDLC checklist guidance, and 2-Strike Circuit Breaker.
 ---
 
-# `agy-bridge` — Execution & Error Handoff SOP
+# `agy-bridge` - Full Executor & Security-Guarded SOP
 
 Never make the user type terminal commands. Run `agy-looper` if available on `PATH`, or `python .bridge/run.py` (guaranteed local launcher created by `init`).
 
-## 1. Fast Lane & Model Discipline
-- **Fast Lane**: Execute simple, clear 1-file changes directly without sending the user to Gemini Web. The 2-Strike Circuit Breaker below still protects the session silently.
+**Role Boundary**: You (the IDE agent) are the **Full Executor** (sole writer of project source code, terminal runner, `verify`, `audit`, `git`, and `STATE.md`). Gemini is the read-only Ideator, Architect, and Formal Auditor.
+
+## 1. Fast Lane, Security Exclusion & Model Discipline
+- **Fast Lane**: Execute simple, clear 1-file tweaks directly without sending the user to Gemini Web. The 2-Strike Circuit Breaker still protects the session silently.
+- **Fast-Lane Security Exclusion**: Logic or configuration changes touching **Auth/Session, DB schema/RLS, Payment/Webhook verification, CORS/Security Headers, Secrets/Env, or new dependencies** MUST go through `EXECUTION_BRIEF.md` and Gemini review (cosmetic CSS/copy edits on auth pages remain Fast Lane).
+- **Anti-Slopsquatting Rule**: Never install new `npm`/`pip`/`cargo`/`go` packages unless listed in `EXECUTION_BRIEF.md`. Verify package names against official registries before installing.
+- **Production Destructive Guardrail**: Never run destructive DB/cloud/Git commands (`DROP TABLE`, `TRUNCATE`, `migrate reset`, `git push --force`, `rm -rf` outside temp folders) or touch production credentials without explicit user confirmation.
 - **Model Efficiency**: When executing `/bridge-exec` or `/bridge-fix`, prefer **Orchestrator / Fast (Flash)** mode because architecture and root-cause reasoning are already resolved in the brief.
 
 ## 2. Natural-Language Triggers
 - **Prepare context** ("siapkan konteks", "pack context", `/bridge-context`):
-  Run `agy-looper pack-context --skeleton` for multi-file repos (saves redacted `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard), then tell the user: *"Context saved to `.bridge/exchange/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task, attach ONLY `.bridge/exchange/` (OS-isolated from `.env`, data files, and `.bridge/internal/`); on Gemini Web press `Ctrl+V` with `/agy-architect`."*
+  Run `agy-looper pack-context --skeleton` (saves redacted `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard), then tell the user: *"Context saved to `.bridge/exchange/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task, attach ONLY `.bridge/exchange/` (OS-isolated from `.env`, data files, and `.bridge/internal/`); on Gemini Web press `Ctrl+V` with `/agy-architect`."*
 - **Project roadmap / checklist** ("buat checklist", "buat roadmap", "cek progres roadmap", "phase aktif"):
-  Run `agy-looper checklist --profile <web-fullstack|api-backend|cli-script|mobile-app|data-ai|landing-static>` (or `--active`, `--status`, `--check <ID>`). Read **only** the active phase (`--active`) so tokens stay lean.
+  Run `agy-looper checklist --profile auto` (or explicit `web-fullstack|api-backend|cli-script|mobile-app|data-ai|landing-static`, `--active`, `--status`, `--check <ID>`). Read **only** the active phase (`--active`) so tokens stay lean.
 - **Execute brief** ("kerjain brief", "execute brief", `/bridge-exec`):
-  1. Always run `agy-looper pull-brief` (or `python .bridge/run.py pull-brief`)—it **auto-detects Folder Mode** (direct disk edits to `.bridge/exchange/EXECUTION_BRIEF.md`) AND Clipboard Mode!
-  2. Read **only** `@.bridge/exchange/EXECUTION_BRIEF.md`, `@.bridge/exchange/STATE.md`, and the named `## Target Files`.
-  3. Implement within constraints, then run **`agy-looper verify`** (runs `## Verification Command`, enforces the 2-Strike Circuit Breaker automatically, and checks target-file drift). On pass, update `.bridge/exchange/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
+  1. Always run `agy-looper pull-brief` (auto-detects Folder Mode disk edits to `.bridge/exchange/EXECUTION_BRIEF.md` AND Clipboard Mode).
+  2. Read **only** `@.bridge/exchange/EXECUTION_BRIEF.md`, `@.bridge/exchange/STATE.md`, and the named `## Target Files`. Respect `## Out of Scope` and `## Security Invariants`.
+  3. Implement within constraints, then run **`agy-looper verify`** (auto-enforces 2-Strike Circuit Breaker, checks target-file drift, and warns on CRITICAL secret leaks). On pass, update `.bridge/exchange/STATE.md` (<= 40 lines: `Completed`, `Key Files`, `Decisions`, `Next`).
 - **Apply fix** ("terapkan fix", "apply fix", `/bridge-fix`):
-  1. Run `agy-looper pull-fix` (auto-detects both Folder Mode disk edits and Clipboard Mode).
+  1. Run `agy-looper pull-fix` (auto-detects Folder Mode disk edits and Clipboard Mode).
   2. Read `@.bridge/exchange/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/exchange/STATE.md`.
+- **Security audit** ("audit keamanan", "cek security", "scan sebelum deploy"):
+  Run `agy-looper audit` (or `python .bridge/run.py audit`) and summarize any `CRITICAL`/`HIGH`/`MEDIUM` findings without printing raw secrets.
 - **Prepare review for Gemini** ("siapkan review untuk Gemini", "konsul ke Gemini", "revisi via Gemini"):
-  Run `agy-looper pack-state --review` (saves `.bridge/exchange/REVIEW_PACKET.md` + copies to clipboard), then tell the user: *"Ringkasan hasil terbaru sudah disimpan ke `.bridge/exchange/REVIEW_PACKET.md` & disalin ke clipboard. Di Gemini Task tinggal tulis review/revisimu; di Gemini Web tekan `Ctrl+V`."*
-- **Session handoff, rollback & stats** ("pack state", "undo last brief", "rollback", "bridge stats"):
-  Run `agy-looper pack-state` for a clean fresh chat, `agy-looper rollback` if an execution went wrong and the user wants pre-brief files restored from `.bridge/internal/snapshots/latest/`, or `agy-looper stats` to show saved quota turns.
+  Run `agy-looper pack-state --review` (saves `.bridge/exchange/REVIEW_PACKET.md` with embedded `## Automated Security Audit` + copies to clipboard), then tell the user: *"Ringkasan hasil + audit keamanan sudah disimpan ke `.bridge/exchange/REVIEW_PACKET.md` & disalin ke clipboard. Di Gemini Task tinggal tulis review/revisimu; di Gemini Web tekan `Ctrl+V`."*
+- **Session handoff, rollback & stats** ("save handoff", "mau new chat", "undo last brief", "rollback", "bridge stats"):
+  Run `agy-looper handoff` (or `--resume`) for clean fresh-chat resets via `.bridge/exchange/HANDOFF_LATEST.md`, `agy-looper rollback` to restore pre-brief files from `.bridge/internal/snapshots/latest/`, or `agy-looper stats` to show saved quota turns.
 
 ## 3. Mandatory 2-Strike Circuit Breaker (Both Lanes)
 - When running `agy-looper verify` on `EXECUTION_BRIEF.md` or `FIX_BLUEPRINT.md`, Strike 2 automatically writes `.bridge/exchange/ERROR_PACKET.md`, redacts secrets/PII/OS paths, copies to clipboard, and exits with code `2`.
-- Even in **Fast Lane** (`--cmd` or direct commands), if any build/lint/test fails **2 consecutive times** on the same issue, **STOP** editing immediately, run `agy-looper pack-error --log .bridge/internal/last_run.log --cmd "<failing_cmd>"` (or `agy-looper verify --cmd "<failing_cmd>"`), and tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard—paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*
+- Even in **Fast Lane** (`--cmd` or direct commands), if any build/lint/test fails **2 consecutive times** on the same issue, **STOP** editing immediately, run `agy-looper pack-error --log .bridge/internal/last_run.log --cmd "<failing_cmd>"` (or `agy-looper verify --cmd "<failing_cmd>"`), and tell the user: *"Stopped after 2 failed attempts to protect your quota. The redacted error packet is on your clipboard; paste (`Ctrl+V`) into Gemini Web, copy the fix reply, then come back and say 'apply fix'."*
 
 ## 4. Proactive Next-Step Cue (Never Leave the User Hanging)
 After finishing `/bridge-exec`, `/bridge-fix`, or any noticeable Fast Lane build/UI milestone, ALWAYS close your response with a short, plain-language choice (matching the user's language):
 1. **Revisi kecil / lanjut di sini (Fast Lane):** Mention they can ask directly here for small UI/copy/bug tweaks.
-2. **Konsul / review / revisi besar di Gemini Web:** Tell them to reply *"siapkan review untuk Gemini"* so you can copy the latest build summary to their clipboard for Gemini Web.
+2. **Audit & review di Gemini:** Tell them to reply *"siapkan review untuk Gemini"* (`pack-state --review`, includes `agy-looper audit`) for a formal `APPROVED` / `CHANGES_REQUESTED` verdict.

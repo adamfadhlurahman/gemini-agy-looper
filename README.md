@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.4.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `13` subcommands (including `handoff` / `--resume`), `6` SDLC project profiles, `16` language skeleton extractors, `32/32` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.5.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `14` subcommands (including `audit` & `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors, `41/41` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -153,7 +153,10 @@ flowchart LR
 
 ## Complete Feature List
 
-### Guided SDLC Project Builder & Session Handoff (v0.3.0 / v0.4.0)
+### Guided SDLC, Role Separation & Security Audit (v0.3.0 – v0.5.0)
+- **Built-in Security Hygiene Scanner (`audit`, v0.5.0)**: Zero-dependency static scanner (`SEC-001`–`SEC-008`) catching client-exposed secret env vars, tracked `.env` files, Supabase-aware missing RLS / `USING (true)` policies, hardcoded secrets, dangerous execution/XSS/SQLi patterns, `DEBUG = True` / wildcard CORS + credentials, missing Git/`.env.example`, and new dependency diffs (anti-slopsquatting). Fast hygiene check (not a replacement for Semgrep/CodeQL/Trivy).
+- **Strict Role Separation & Formal Auditor (v0.5.0)**: Gemini Task/Web stays read-only on source code (ideator, adaptive infra Decision Gate, and formal auditor emitting `VERDICT: APPROVED` / `CHANGES_REQUESTED`); IDE agents remain the sole code executors with Fast-Lane Security Exclusion, Anti-Slopsquatting, and Destructive Prod Guardrails.
+- **Auto-Detected Profiles (`--profile auto`, v0.5.0)**: Detects the closest roadmap profile from project files on `init` or `checklist`.
 - **Session Handoff & Resume (`handoff` / `--resume`, v0.4.0)**: Writes a compact, secret/PII-redacted `.bridge/exchange/HANDOFF_LATEST.md` checkpoint reusing `STATE.md` as the single source of truth before starting a fresh chat.
 - **6 Adaptive Profiles (`checklist`)**: Tailored phase-by-phase checklists for `web-fullstack`, `api-backend`, `cli-script`, `mobile-app`, `data-ai`, and `landing-static` (lean mode omits DB/auth bloat).
 - **8 Professional Phases**: Discovery & Scope -> Architecture & Contracts -> Prep & Environment Hygiene -> Security & Privacy Baseline -> Vertical-Slice Build -> QA, Edge Cases & UX Polish -> Deployment & Operability -> Launch, Docs & Handover.
@@ -169,7 +172,7 @@ flowchart LR
 - **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Captures target files + `STATE.md` inside `.bridge/internal/snapshots/latest/` before every brief/fix, restoring them in 1 command even without Git.
 - **Local ROI Metrics (`stats`) & KV-Cache Guard**: Tracks briefs, breakers, redacted secrets/PII, and estimated turns saved locally with zero telemetry; keeps `GEMINI.md` / `CLAUDE.md` static.
 
-### Security, Privacy & Dual-Transport (`13` Subcommands)
+### Security, Privacy & Dual-Transport (`14` Subcommands)
 - **Physical `.bridge/exchange/` Isolation**: Raw logs, snapshots, and JSON state stay isolated inside `.bridge/internal/`; attaching only `.bridge/exchange/` guarantees OS-level separation.
 - **Secret, Local Data & PII Defense-in-Depth**:
   - Hard-excludes `.env*`, `*.pem`, `*.key`, `*credentials*`, SSH keys, **and local data/DB files** (`*.csv`, `*.tsv`, `*.xlsx`, `*.xls`, `*.pdf`, `*.db`, `*.sqlite*`, `*.parquet`, `*.duckdb`, `*.dump`, `*.bak`).

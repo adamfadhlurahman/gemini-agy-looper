@@ -141,17 +141,17 @@ def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
         )
     elif profile == "api-backend":
         p1_items = (
-            ("P1.1", "Pick backend stack, DB engine, and clean module boundaries (routes/service/repo)"),
-            ("P1.2", "Design data schema, keys, indexes, and migration strategy"),
+            ("P1.1", "Pick backend stack, DB engine (never local SQLite on serverless), and routes/service/repo boundaries"),
+            ("P1.2", "Design data schema, keys, indexes, RLS/authz model, and migration strategy"),
             ("P1.3", "Specify API endpoints, request/response schemas, status codes, and error envelope"),
-            ("P1.4", "Define authentication, session/JWT lifetime, and authorization/RBAC model"),
+            ("P1.4", "Choose hosting/proxy (rate limiting, WAF/edge) and auth/session/RBAC lifecycle"),
         )
         p3_items = (
-            ("P3.1", "Validate all request bodies/params server-side with strict schemas"),
-            ("P3.2", "Enforce object-level authorization on every mutation/read (prevent IDOR)"),
-            ("P3.3", "Configure CORS allowlist, rate limiting, and parameterized queries (anti-SQLi)"),
-            ("P3.4", "Protect secrets in env vars, hash passwords with Argon2/bcrypt, redact PII from logs"),
-            ("P3.5", "Validate uploaded file types/sizes and set external request timeouts"),
+            ("P3.1", "Validate all inputs server-side, enforce object-level authz (anti-IDOR), and enable DB RLS if Supabase"),
+            ("P3.2", "Keep secrets/service_role server-side only; verify webhooks/payments strictly on the server"),
+            ("P3.3", "Set CORS allowlist (never `*` with credentials), rate limits, security headers, and parameterized SQL"),
+            ("P3.4", "Verify new packages before install (anti-slopsquatting), disable DEBUG, and redact PII from logs"),
+            ("P3.5", "Run `agy-looper audit` and resolve all CRITICAL/HIGH findings before deploy"),
         )
         p4_items = (
             ("P4.1", "Implement DB schema, migrations, and seed/fixture data"),
@@ -172,7 +172,7 @@ def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
         p1_items = (
             ("P1.1", "Pick framework (Flutter/React Native/Expo), state management, and folder layout"),
             ("P1.2", "Map navigation graph, core screens, and offline/cache behavior"),
-            ("P1.3", "Define backend API/auth contract and local storage schema"),
+            ("P1.3", "Define backend API/auth contract, DB/storage (no local SQLite as server DB), and proxy for paid APIs"),
         )
         p3_items = (
             ("P3.1", "Store tokens in OS secure storage (Keychain/Keystore), never plain AsyncStorage"),
@@ -224,17 +224,17 @@ def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
         )
     else:  # web-fullstack
         p1_items = (
-            ("P1.1", "Pick minimal full-stack setup (framework, API layer, DB, styling) & folder layout"),
-            ("P1.2", "Design data model, relationships, indexes, and migration strategy"),
-            ("P1.3", "Define API/server-action contracts, error format, and client state strategy"),
-            ("P1.4", "Plan authentication, session storage, and role/permission rules"),
+            ("P1.1", "Choose DB consciously (SQLite local-only vs Supabase/Neon/Postgres; never local SQLite on serverless)"),
+            ("P1.2", "Choose hosting/edge (Vercel/Cloudflare Pages, WAF/rate limit for public forms, R2 for large media, proxy for paid APIs)"),
+            ("P1.3", "Design data schema, relationships, indexes, API contracts, and migration strategy"),
+            ("P1.4", "Plan authentication, session storage, and ownership/RLS rules before coding"),
         )
         p3_items = (
-            ("P3.1", "Validate all user inputs on the server (never trust client-only validation)"),
-            ("P3.2", "Enforce auth & ownership checks on every protected route/mutation (anti-IDOR)"),
-            ("P3.3", "Protect against XSS, SQLi, CSRF, and open redirects; set CORS & rate limits"),
-            ("P3.4", "Keep secrets server-side only (`.env` gitignored, `.env.example` committed)"),
-            ("P3.5", "Restrict file uploads (size/type) and mask PII in application logs"),
+            ("P3.1", "Enable DB RLS on all user tables (`auth.uid() = user_id`, no `USING (true)` on private data, test with 2 accounts) & private storage buckets"),
+            ("P3.2", "Keep `service_role`/`sb_secret_` and private keys out of `NEXT_PUBLIC_`/`VITE_`/`PUBLIC_` client env vars"),
+            ("P3.3", "Verify payments, pricing, and webhook signatures strictly server-side; enforce anti-IDOR & server validation"),
+            ("P3.4", "Set security headers (CSP, HSTS, X-Frame-Options, nosniff), rate limiting on auth, and disable DEBUG in prod"),
+            ("P3.5", "Verify new packages (anti-slopsquatting) and pass `agy-looper audit` (0 CRITICAL/HIGH) before deploy"),
         )
         p4_items = (
             ("P4.1", "Set up app shell, design tokens, DB schema, and auth baseline"),

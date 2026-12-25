@@ -112,6 +112,7 @@ _DIRECT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9\-_]{20,}\b"),
         "[REDACTED:API_KEY]",
     ),
+    (re.compile(r"\bsb_secret_[A-Za-z0-9\-_]{16,}\b"), "[REDACTED:SUPABASE_SECRET]"),
     (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:AWS_KEY]"),
 )
 
@@ -235,6 +236,69 @@ def redact_secrets(text: str) -> tuple[str, int]:
 
     out = _LONG_ID_RE.sub(_replace_long_id, out)
     return out, count
+
+
+def find_secret_matches(text: str) -> list[tuple[str, int, str]]:
+    """Find potential hardcoded secrets without returning raw secret values.
+
+    Reuses the same patterns as ``redact_secrets`` as the single source of truth.
+    Returns list of (label, 1_based_line, redacted_snippet).
+    """
+    if not text:
+        return []
+
+    findings: list[tuple[str, int, str]] = []
+    seen: set[tuple[str, int]] = set()
+    lines = text.splitlines()
+
+    def _add(label: str, line_no: int, raw_line: str) -> None:
+        key = (label, line_no)
+        if key in seen:
+            return
+        seen.add(key)
+        safe_line, _ = redact_secrets(raw_line.strip())
+        if len(safe_line) > 100:
+            safe_line = safe_line[:97] + "..."
+        findings.append((label, line_no, safe_line))
+
+    for pattern, label in _DIRECT_PATTERNS:
+        tag = label.strip("[]")
+        for match in pattern.finditer(text):
+            line_no = text.count("\n", 0, match.start()) + 1
+            raw_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
+            _add(tag, line_no, raw_line)
+
+    for match in _AUTH_HEADER_RE.finditer(text):
+        val = match.group(2)
+        if val.lower() in _PLACEHOLDER_VALUES or val.startswith(("<", "$", "[REDACTED")):
+            continue
+        line_no = text.count("\n", 0, match.start()) + 1
+        raw_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
+        _add("REDACTED:AUTH_HEADER", line_no, raw_line)
+
+    for match in _ENV_ASSIGN_RE.finditer(text):
+        quote = match.group(2)
+        val = match.group(3)
+        if (
+            val.lower() in _PLACEHOLDER_VALUES
+            or val.startswith(("<", "${", "$", "[REDACTED", "os.", "process.", "env.", "getenv"))
+            or len(val) < 8
+        ):
+            continue
+        # Skip obvious code expressions (list comprehensions, calls, indexing) when unquoted
+        if not quote and (
+            val.startswith(("[", "{", "(", "f\"", "f'"))
+            or any(ch in val for ch in ("(", ")", "[", "]", "{", "}", ","))
+        ):
+            continue
+        # Skip short punctuation-only quoted values
+        if quote and not any(ch.isalnum() for ch in val):
+            continue
+        line_no = text.count("\n", 0, match.start()) + 1
+        raw_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
+        _add("REDACTED:SECRET_ASSIGNMENT", line_no, raw_line)
+
+    return findings
 
 
 _DIFF_HEADER_RE = re.compile(r'^diff --git (?:"a/(.+?)"|a/(\S+)) (?:"b/(.+?)"|b/(\S+))$')

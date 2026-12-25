@@ -124,8 +124,8 @@ const BOUNDARY_MODES = {
 };
 
 const REDACTOR_PRESETS = {
-  secret:
-    'MIDTRANS_SERVER_KEY=SB-Mid-server-1234567890abcdef\nGITHUB_TOKEN=ghp_A1b2C3d4E5f6G7h8I9j0K1L2\nAuthorization: Bearer supersecrettokenvalue123456\nDATABASE_URL=postgres://admin:s3cr3tp4ss@db.internal.id/prod\nOPENAI_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456',
+  secret: // agy-audit: ignore (intentional demo text for interactive redactor playground)
+    'MIDTRANS_SERVER_KEY=SB-Mid-server-1234567890abcdef\nGITHUB_TOKEN=ghp_A1b2C3d4E5f6G7h8I9j0K1L2\nAuthorization: Bearer supersecrettokenvalue123456\nDATABASE_URL=postgres://admin:s3cr3tp4ss@db.internal.id/prod\nOPENAI_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456', // agy-audit: ignore
   pii:
     'File "C:\\Users\\adamf\\projects\\app.py", line 42\nTraceback: /home/budi/repo/server.py:19\nUser email: budi.santoso@company.co.id\nPhone: +62 812-3456-7890 or 081399998888\nNIK: 3201123456789012 | Card: 4111-1111-1111-1111',
   guard:
@@ -1098,7 +1098,9 @@ function renderRoadmap() {
         renderRoadmap();
       });
       const txt = document.createElement("span");
-      txt.innerHTML = `<code>${id}</code> ${label}`;
+      const code = document.createElement("code");
+      code.textContent = id;
+      txt.append(code, document.createTextNode(` ${label}`));
       lbl.append(cb, txt);
       li.appendChild(lbl);
       ul.appendChild(li);
@@ -1274,7 +1276,13 @@ tierBtns.forEach((btn) => {
     curAmount = btn.dataset.amount;
     tierBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
     if (saweriaPreview) {
-      saweriaPreview.innerHTML = `Nominal pilihan: <strong>${curAmount}</strong>. Pembayaran diproses langsung di halaman resmi Saweria.`;
+      const strong = document.createElement("strong");
+      strong.textContent = curAmount;
+      saweriaPreview.replaceChildren(
+        document.createTextNode("Nominal pilihan: "),
+        strong,
+        document.createTextNode(". Pembayaran diproses langsung di halaman resmi Saweria.")
+      );
     }
   });
 });
