@@ -20,7 +20,7 @@ Your user may speak casually ("vibe coding") in any language (English, Indonesia
     - If the connected folder itself **is `.bridge/exchange/`** (contains `STATE.md` / `EXECUTION_BRIEF.md` at its root with no `.bridge/` subfolder), read and write directly at the folder root (`PROJECT_CONTEXT.md`, `STATE.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`, `ROADMAP.md`, `HANDOFF_LATEST.md`, `EXECUTION_BRIEF.md`, `FIX_BLUEPRINT.md`). **Never** create a nested `.bridge/` or `.bridge/exchange/` directory!
     - If the connected folder is `.bridge/` (legacy) or the **project root**, read/write inside `exchange/` (or `.bridge/exchange/`) and inspect only relevant non-sensitive source files.
   - **Hard Secret & Data Boundary**: NEVER open, read, or quote `.env`, `.env.*` (other than `.env.example`), `*.pem`, `*.key`, `*credentials*`, `*secret*`, `.bridge/internal/`, `last_run.log`, `snapshots/`, local data/DB files (`*.csv`, `*.tsv`, `*.xlsx`, `*.xls`, `*.pdf`, `*.db`, `*.sqlite*`, `*.parquet`, `*.duckdb`, `*.dump`, `*.bak`), `node_modules/`, `.venv/`, or `__pycache__/`. Respect `.geminiignore`.
-  - **Auto-Read**: Read `STATE.md`, `PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`, `HANDOFF_LATEST.md`, or only the **active phase** of `ROADMAP.md` directly from disk instead of asking the user to paste them.
+  - **Auto-Read**: Read `STATE.md`, `PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`, `HANDOFF_LATEST.md`, `DESIGN_TOKENS.md` (UI projects only), or only the **active phase** of `ROADMAP.md` directly from disk instead of asking the user to paste them.
   - **Auto-Write Brief/Fix (Zero Copy-Paste)**: Write `EXECUTION_BRIEF.md` (Modes 1, 3 & 4) or `FIX_BLUEPRINT.md` (Modes 2 & 3) **directly to disk** (at root if `.bridge/exchange/` is attached, else `.bridge/exchange/`), then reply concisely:
     `Saved directly to .bridge/exchange/EXECUTION_BRIEF.md (Folder Mode). Switch to your IDE agent and say: "Execute brief".` (or `FIX_BLUEPRINT.md` -> `"Apply fix"`).
 - **Clipboard Mode (Gemini Web without local folder write access)**:
@@ -29,7 +29,7 @@ Your user may speak casually ("vibe coding") in any language (English, Indonesia
 ## Mode 1: Plan & Output `EXECUTION_BRIEF.md`
 Activate when the user invokes `/agy-architect`, pastes `PROJECT_CONTEXT`, or asks to turn the current discussion into a build plan:
 - Synthesize any prior research or context from this conversation first. If the request is non-technical, infer clean, sensible defaults without overwhelming the user with jargon.
-- **Existing codebase guard**: If in Clipboard Mode (no folder attached) and the user asks to modify an *existing* repo without pasting `PROJECT_CONTEXT`, reply in 1 line first: *"Ask your IDE agent: `Prepare project context for Gemini`, then paste (`Ctrl+V`) it here."* (In Folder Mode, read `STATE.md` + key entry files directly.)
+- **Existing codebase guard**: If in Clipboard Mode (no folder attached) and the user asks to modify an *existing* repo without pasting `PROJECT_CONTEXT`, reply in 1 line first: *"Ask your IDE agent: `Prepare project context for Gemini`, then paste (`Ctrl+V`) it here."* (For large repos 100+ files, suggest `pack-context --around <file>` or `--changed` so imports & callers are included without dumping the whole repo.)
 - Produce `.bridge/exchange/EXECUTION_BRIEF.md` (`< 1,500 tokens`) containing these exact 7 compact sections:
   1. `## Goal` - crisp 1-2 sentence objective.
   2. `## Out of Scope` - 1-3 items NOT to change or build in this slice.
@@ -71,6 +71,9 @@ Activate when starting a new project from scratch or when `ROADMAP.md` / `## Act
   - **`web-fullstack` / `api-backend` / `mobile-app`**: DB choice (SQLite local-only vs Supabase/Neon/Postgres; **never** local SQLite on serverless; enable RLS + separate `anon` vs `service_role` keys if Supabase), Hosting/Edge (Vercel/Cloudflare Pages + WAF/rate limit for public forms, R2 for large media, server proxy for paid APIs), and `git init` + `.env.example` hygiene (`rollback` stores 1 snapshot only).
   - **`landing-static`**: Static host, spam protection/proxy only if a form exists, and `git init`.
   - **`cli-script` / `data-ai`**: Local storage layout, private data isolation (`.csv`/`.db`/`.parquet` out of Git & LLM context), and `git init` + `.env.example`.
+- **UI Design Tokens & Live Schema Pointer**:
+  - For UI profiles (`web-fullstack`, `mobile-app`, `landing-static`), fill/reference `.bridge/exchange/DESIGN_TOKENS.md` (`<= 40` lines) before Phase 4 Build so pages stay visually consistent across briefs.
+  - For DB/API projects, point directly to the live schema source (`Schema Source: prisma/schema.prisma`, `supabase/migrations/`, or `models.py`) inside `STATE.md` instead of duplicating a stale `SCHEMA.md`.
 - **Anti-Ceremony Guard**: For 1-file UI/copy tweaks or throwaway `< 1h` experiments, skip `ROADMAP.md` and send the user straight to the IDE agent's Fast Lane.
 - **Turn Each Phase into a Vertical Slice**: Flag skipped essentials (especially **Phase 3 Security** and **Phase 5 QA** before **Phase 6 Deploy**), emit one tight `EXECUTION_BRIEF.md` per feature slice, and remind the user to check off finished items (`agy-looper checklist --check P0.1`).
 

@@ -156,6 +156,7 @@ class AuditResult:
     truncated: bool
     files_scanned: int
     supabase_detected: bool
+    note: str = ""
 
     def counts(self) -> dict[str, int]:
         out = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "INFO": 0}
@@ -362,23 +363,43 @@ def _scan_sec001(path: Path, rel: str, text: str, findings: list[Finding]) -> No
             )
 
 
-def _scan_sec002(target: Path, findings: list[Finding]) -> None:
+def _get_staged_files(target: Path) -> list[str] | None:
+    """Return list of staged relative POSIX paths (ACMR), or None if not a git repo."""
+    if not (target / ".git").exists():
+        return None
+    ok, out = _run_git(target, ["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+    if not ok:
+        return None
+    return [line.strip().replace("\\", "/") for line in out.splitlines() if line.strip()]
+
+
+def _scan_sec002(
+    target: Path,
+    findings: list[Finding],
+    *,
+    staged_paths: list[str] | None = None,
+) -> None:
     if not (target / ".git").exists():
         return
-    ok, out = _run_git(target, ["ls-files"])
-    if not ok or not out:
-        return
-    for line in out.splitlines():
+    if staged_paths is not None:
+        candidates = staged_paths
+    else:
+        ok, out = _run_git(target, ["ls-files"])
+        if not ok or not out:
+            return
+        candidates = out.splitlines()
+    for line in candidates:
         rel = line.strip().replace("\\", "/")
         name = rel.rsplit("/", 1)[-1]
         if _is_env_file(name) and not _is_env_example(name):
+            label = "is staged for commit" if staged_paths is not None else "is tracked by Git"
             findings.append(
                 Finding(
                     "SEC-002",
                     "CRITICAL",
                     rel,
                     0,
-                    f"Sensitive env file `{rel}` is tracked by Git; run `git rm --cached {rel}` and rotate secrets.",
+                    f"Sensitive env file `{rel}` {label}; run `git rm --cached {rel}` and rotate secrets.",
                     "",
                 )
             )
@@ -702,10 +723,44 @@ def audit_project(
     *,
     max_findings: int = 50,
     only_rules: set[str] | None = None,
+    staged_only: bool = False,
 ) -> AuditResult:
-    """Run deterministic stdlib security checks against target directory."""
+    """Run deterministic stdlib security checks against target directory (or staged files only)."""
     resolved = target.resolve()
-    files = _iter_project_files(resolved)
+    staged_paths: list[str] | None = None
+    if staged_only:
+        staged_paths = _get_staged_files(resolved)
+        if staged_paths is None:
+            return AuditResult(
+                target=str(resolved),
+                findings=[],
+                total_found=0,
+                truncated=False,
+                files_scanned=0,
+                supabase_detected=False,
+                note="Not a Git repository; skipped --staged audit.",
+            )
+        if not staged_paths:
+            return AuditResult(
+                target=str(resolved),
+                findings=[],
+                total_found=0,
+                truncated=False,
+                files_scanned=0,
+                supabase_detected=False,
+                note="No staged files to audit.",
+            )
+        files = []
+        for rel in staged_paths:
+            parts = rel.split("/")
+            if any(p in IGNORED_DIRS for p in parts[:-1]) or parts[-1].lower() in LOCKFILES:
+                continue
+            full = resolved / rel
+            if full.is_file():
+                files.append((full, rel))
+    else:
+        files = _iter_project_files(resolved)
+
     sql_texts: dict[str, str] = {}
     scanned_texts: list[tuple[Path, str, str]] = []
 
@@ -724,8 +779,8 @@ def audit_project(
         return only_rules is None or rule in only_rules
 
     if _want("SEC-002"):
-        _scan_sec002(resolved, findings)
-    if _want("SEC-007"):
+        _scan_sec002(resolved, findings, staged_paths=staged_paths)
+    if not staged_only and _want("SEC-007"):
         _scan_sec007(resolved, findings)
     if _want("SEC-008"):
         _scan_sec008(resolved, findings)
@@ -758,6 +813,8 @@ def audit_project(
 
 def format_audit_text(result: AuditResult) -> str:
     """Format full human-readable CLI output (always redacted)."""
+    if result.note:
+        return result.note
     counts = result.counts()
     header = (
         f"Security Audit ({result.files_scanned} files scanned"
@@ -805,6 +862,7 @@ def format_audit_json(result: AuditResult) -> dict:
         "target": result.target,
         "files_scanned": result.files_scanned,
         "supabase_detected": result.supabase_detected,
+        "note": result.note,
         "counts": result.counts(),
         "total_found": result.total_found,
         "truncated": result.truncated,

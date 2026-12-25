@@ -84,7 +84,7 @@
             </span>
           </h1>
           <p class="hero__lead">
-            <strong>gemini-agy-looper v0.5.0</strong> memisahkan peran secara tegas: Gemini (Desktop Task atau Web) jadi ideator, arsitek, dan auditor <em>read-only</em> (dengan Decision Gate adaptif dan <code>VERDICT: APPROVED / CHANGES_REQUESTED</code>), sementara Antigravity, Claude Code, Cursor, atau Codex hanya mengeksekusi file target lewat kontrak <code>.bridge/exchange/</code> yang terisolasi lengkap dengan <code>audit</code> keamanan statis dan <code>handoff</code> sesi baru.
+            <strong>gemini-agy-looper v0.6.0</strong> memisahkan peran secara tegas: Gemini (Desktop Task atau Web) jadi ideator, arsitek, dan auditor <em>read-only</em> (dengan Decision Gate adaptif dan <code>VERDICT: APPROVED / CHANGES_REQUESTED</code>), sementara Antigravity, Claude Code, Cursor, atau Codex hanya mengeksekusi file target lewat kontrak <code>.bridge/exchange/</code> yang terisolasi lengkap dengan pre-commit <code>hook</code>, <code>audit --staged</code>, 1-hop <code>--around</code>, <code>upgrade</code> non-destruktif, dan <code>handoff</code> sesi baru.
           </p>
           <div class="hero__cta">
             <button type="button" class="btn btn-primary" id="heroCopyInstall">
@@ -157,8 +157,8 @@
             <span class="facts-strip__label">Python 3.10+ stdlib murni</span>
           </li>
           <li class="facts-strip__item">
-            <span class="facts-strip__value">12 perintah</span>
-            <span class="facts-strip__label">init hingga checklist &amp; rollback</span>
+            <span class="facts-strip__value">16 perintah</span>
+            <span class="facts-strip__label">init, upgrade, audit, hook &amp; rollback</span>
           </li>
           <li class="facts-strip__item">
             <span class="facts-strip__value">6 profil SDLC</span>
@@ -169,12 +169,12 @@
             <span class="facts-strip__label">Ekstraksi skeleton AST &amp; regex</span>
           </li>
           <li class="facts-strip__item">
-            <span class="facts-strip__value">31/31 tes</span>
+            <span class="facts-strip__value">50/50 tes</span>
             <span class="facts-strip__label">CI Ubuntu &amp; Windows (3.10-3.13)</span>
           </li>
           <li class="facts-strip__item">
             <span class="facts-strip__value">Lisensi MIT</span>
-            <span class="facts-strip__label">v0.3.0 aktif di GitHub</span>
+            <span class="facts-strip__label">v0.6.0 aktif di GitHub</span>
           </li>
         </ul>
       </div>
@@ -393,7 +393,7 @@
     <section id="commands" class="section commands-section">
       <div class="container">
         <div class="section-head reveal">
-          <h2 class="section-title">12 perintah, bisa dipanggil lewat bahasa natural</h2>
+          <h2 class="section-title">16 perintah, bisa dipanggil lewat bahasa natural</h2>
           <p class="section-lead">
             Cari perintah CLI atau contoh kalimat yang biasa diucapkan ke AGY dalam bahasa Indonesia maupun Inggris.
           </p>
@@ -405,7 +405,7 @@
             <input type="search" id="cmdSearch" class="search-input" placeholder="Contoh: rollback, pii, roadmap, review...">
           </div>
           <div class="cat-tabs" role="tablist" aria-label="Filter kategori perintah">
-            <button type="button" class="tab-btn" role="tab" data-cat="all" aria-selected="true">Semua (12)</button>
+            <button type="button" class="tab-btn" role="tab" data-cat="all" aria-selected="true">Semua (16)</button>
             <button type="button" class="tab-btn" role="tab" data-cat="core" aria-selected="false">Siklus Inti</button>
             <button type="button" class="tab-btn" role="tab" data-cat="safety" aria-selected="false">Keamanan &amp; State</button>
             <button type="button" class="tab-btn" role="tab" data-cat="setup" aria-selected="false">Setup &amp; Roadmap</button>
@@ -628,7 +628,7 @@
         <div class="reveal">
           <h2 class="support-title">Hemat kuota IDE? Bantu subsidi token AI-ku ya</h2>
           <p class="support-lead">
-            <code>gemini-agy-looper</code> gratis, berlisensi MIT, tanpa iklan maupun langganan. Kalau jembatan ini (termasuk <code>audit</code> &amp; <code>handoff</code> v0.5.0) beneran memangkas pemakaian kuota AGY/Claude-mu, dukungan seikhlasnya di Saweria bantu subsidi token AI buat riset, uji lintas OS, dan rilis berikutnya.
+            <code>gemini-agy-looper</code> gratis, berlisensi MIT, tanpa iklan maupun langganan. Kalau jembatan ini (termasuk pre-commit <code>hook</code>, <code>--around</code>, &amp; <code>upgrade</code> v0.6.0) beneran memangkas pemakaian kuota AGY/Claude-mu, dukungan seikhlasnya di Saweria bantu subsidi token AI buat riset, uji lintas OS, dan rilis berikutnya.
           </p>
           <div class="saweria-handle-bar">
             <a class="saweria-handle-link" href="https://saweria.co/adamfadhlurahman" target="_blank" rel="noopener noreferrer">

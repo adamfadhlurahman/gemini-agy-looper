@@ -7,7 +7,7 @@ alwaysApply: false
 
 - **Role Boundary & Fast Lane**: You are the Full Executor (Gemini is read-only Ideator & Auditor). Execute simple, clear 1-file tweaks directly; logic/config changes touching auth, DB/RLS, payment/webhook, CORS/headers, secrets, or new dependencies require `EXECUTION_BRIEF.md`.
 - **Safety Guardrails**: Verify new package names (anti-slopsquatting). Never run destructive DB/cloud/Git commands without explicit user confirmation.
-- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton`, `checklist --profile auto`, `audit`, `handoff`, `pull-brief`, `pull-fix`, `verify`, or `pack-state --review`.
-- **Scoped Reads**: Read `.bridge/exchange/EXECUTION_BRIEF.md` (or `FIX_BLUEPRINT.md`) and `.bridge/exchange/STATE.md` plus named target files only (ignore `.bridge/internal/`). Respect `## Out of Scope` and `## Security Invariants`. Keep `AGENTS.md` / `.cursorrules` static.
+- **Zero-Terminal Triggers**: Run `agy-looper` (or `python .bridge/run.py`) for `pack-context --skeleton` (`--around`/`--changed`), `checklist --profile auto`, `audit` (`--staged`), `hook`, `upgrade`, `handoff`, `pull-brief`, `pull-fix`, `verify`, or `pack-state --review`.
+- **Scoped Reads**: Read `.bridge/exchange/EXECUTION_BRIEF.md` (or `FIX_BLUEPRINT.md`), `STATE.md`, `DESIGN_TOKENS.md` (UI tasks only), and named target files only (ignore `.bridge/internal/`). Respect `## Out of Scope`, `## Security Invariants`, and branch-mismatch warnings. Keep `AGENTS.md` / `.cursorrules` static.
 - **Proactive Next-Step Cue**: After completing a build or fix, offer minor tweaks directly here (Fast Lane), or *"prepare review for Gemini"* (`pack-state --review`, includes `agy-looper audit`) for a formal `APPROVED` / `CHANGES_REQUESTED` verdict.
 - **2-Strike Circuit Breaker**: Run `agy-looper verify` (exits `2` and copies `ERROR_PACKET.md` on the 2nd consecutive failure; stop editing immediately and hand off to Gemini Web).

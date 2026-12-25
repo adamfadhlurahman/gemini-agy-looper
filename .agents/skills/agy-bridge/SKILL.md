@@ -17,8 +17,8 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - **Model Efficiency**: When executing `/bridge-exec` or `/bridge-fix`, prefer **Orchestrator / Fast (Flash)** mode because architecture and root-cause reasoning are already resolved in the brief.
 
 ## 2. Natural-Language Triggers
-- **Prepare context** ("siapkan konteks", "pack context", `/bridge-context`):
-  Run `agy-looper pack-context --skeleton` (saves redacted `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard), then tell the user: *"Context saved to `.bridge/exchange/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task, attach ONLY `.bridge/exchange/` (OS-isolated from `.env`, data files, and `.bridge/internal/`); on Gemini Web press `Ctrl+V` with `/agy-architect`."*
+- **Prepare context** ("siapkan konteks", "pack context", "konteks sekitar file ini", `/bridge-context`):
+  Run `agy-looper pack-context --skeleton` for repo overview, `--changed` for strictly modified/untracked files, or `--around <file>` for 1-hop imports & reverse callers in large repos (saves redacted `.bridge/exchange/PROJECT_CONTEXT.md` + copies to clipboard). Then tell the user: *"Context saved to `.bridge/exchange/PROJECT_CONTEXT.md` (redacted) and copied to clipboard. In Gemini Task, attach ONLY `.bridge/exchange/`; on Gemini Web press `Ctrl+V` with `/agy-architect`."*
 - **Project roadmap / checklist** ("buat checklist", "buat roadmap", "cek progres roadmap", "phase aktif"):
   Run `agy-looper checklist --profile auto` (or explicit `web-fullstack|api-backend|cli-script|mobile-app|data-ai|landing-static`, `--active`, `--status`, `--check <ID>`). Read **only** the active phase (`--active`) so tokens stay lean.
 - **Execute brief** ("kerjain brief", "execute brief", `/bridge-exec`):
@@ -28,8 +28,11 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - **Apply fix** ("terapkan fix", "apply fix", `/bridge-fix`):
   1. Run `agy-looper pull-fix` (auto-detects Folder Mode disk edits and Clipboard Mode).
   2. Read `@.bridge/exchange/FIX_BLUEPRINT.md` and only its target files, apply patch, run **`agy-looper verify`**, and update `.bridge/exchange/STATE.md`.
-- **Security audit** ("audit keamanan", "cek security", "scan sebelum deploy"):
-  Run `agy-looper audit` (or `python .bridge/run.py audit`) and summarize any `CRITICAL`/`HIGH`/`MEDIUM` findings without printing raw secrets.
+- **Security audit & pre-commit hook** ("audit keamanan", "cek security", "pasang pre-commit hook", "scan sebelum deploy"):
+  Run `agy-looper audit` (or `audit --staged` for staged files only) and summarize any `CRITICAL`/`HIGH`/`MEDIUM` findings without printing raw secrets. On *"pasang hook"* / *"install hook"*, run `agy-looper hook install` (non-destructive; `hook status` / `hook uninstall` supported).
+- **Non-destructive upgrade** ("upgrade looper", "update bridge di repo ini"):
+  Run `agy-looper upgrade` (refreshes agent skills/rules, `.bridge/run.py`, and ignore files while preserving `STATE.md`, `ROADMAP.md`, `DESIGN_TOKENS.md`, and active briefs).
+- **Branch mismatch warning**: If `pull-brief`, `pull-fix`, or `verify` prints `[WARN] Branch mismatch`, pause and confirm with the user (suggest `agy-looper handoff` or updating `Branch:` in `STATE.md`) before continuing.
 - **Prepare review for Gemini** ("siapkan review untuk Gemini", "konsul ke Gemini", "revisi via Gemini"):
   Run `agy-looper pack-state --review` (saves `.bridge/exchange/REVIEW_PACKET.md` with embedded `## Automated Security Audit` + copies to clipboard), then tell the user: *"Ringkasan hasil + audit keamanan sudah disimpan ke `.bridge/exchange/REVIEW_PACKET.md` & disalin ke clipboard. Di Gemini Task tinggal tulis review/revisimu; di Gemini Web tekan `Ctrl+V`."*
 - **Session handoff, rollback & stats** ("save handoff", "mau new chat", "undo last brief", "rollback", "bridge stats"):

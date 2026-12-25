@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.5.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `14` subcommands (including `audit` & `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors, `41/41` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.6.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `50/50` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -153,7 +153,11 @@ flowchart LR
 
 ## Complete Feature List
 
-### Guided SDLC, Role Separation & Security Audit (v0.3.0 – v0.5.0)
+### Guided SDLC, Role Separation, Pre-Commit & Context Neighborhood (v0.3.0 – v0.6.0)
+- **Pre-Commit Security Hook (`audit --staged` & `hook`, v0.6.0)**: Non-destructive marker-bounded `.git/hooks/pre-commit` (`install` / `uninstall` / `status`, `--strict`) blocking secrets and high-severity flaws before commit while preserving existing user hooks.
+- **1-Hop Context Neighborhood (`pack-context --around` & `--changed`, v0.6.0)**: Pulls target files plus 1-hop forward imports and reverse callers as compact skeletons (accurate Python AST & JS/TS/Vue/Svelte with `@/` alias; best-effort Dart/PHP/Rust), or focuses strictly on modified Git files.
+- **Branch-Mismatch Guard & Non-Destructive `upgrade` (v0.6.0)**: Tracks `Branch:` in `STATE.md` to warn on branch switches (`--strict-branch` exits `3`), and `agy-looper upgrade` (`--agent auto`, `--dry-run`) refreshes skills/rules without ever overwriting `STATE.md`, `ROADMAP.md`, `DESIGN_TOKENS.md`, or active briefs.
+- **UI `DESIGN_TOKENS.md` (`<= 40` lines) & Live Schema Pointer (v0.6.0)**: Auto-created only for UI profiles (`web-fullstack`, `mobile-app`, `landing-static`) and injected into context once populated; DB/API schemas use live path pointers in `STATE.md` instead of duplicate `SCHEMA.md` files.
 - **Built-in Security Hygiene Scanner (`audit`, v0.5.0)**: Zero-dependency static scanner (`SEC-001`–`SEC-008`) catching client-exposed secret env vars, tracked `.env` files, Supabase-aware missing RLS / `USING (true)` policies, hardcoded secrets, dangerous execution/XSS/SQLi patterns, `DEBUG = True` / wildcard CORS + credentials, missing Git/`.env.example`, and new dependency diffs (anti-slopsquatting). Fast hygiene check (not a replacement for Semgrep/CodeQL/Trivy).
 - **Strict Role Separation & Formal Auditor (v0.5.0)**: Gemini Task/Web stays read-only on source code (ideator, adaptive infra Decision Gate, and formal auditor emitting `VERDICT: APPROVED` / `CHANGES_REQUESTED`); IDE agents remain the sole code executors with Fast-Lane Security Exclusion, Anti-Slopsquatting, and Destructive Prod Guardrails.
 - **Auto-Detected Profiles (`--profile auto`, v0.5.0)**: Detects the closest roadmap profile from project files on `init` or `checklist`.
@@ -172,7 +176,7 @@ flowchart LR
 - **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Captures target files + `STATE.md` inside `.bridge/internal/snapshots/latest/` before every brief/fix, restoring them in 1 command even without Git.
 - **Local ROI Metrics (`stats`) & KV-Cache Guard**: Tracks briefs, breakers, redacted secrets/PII, and estimated turns saved locally with zero telemetry; keeps `GEMINI.md` / `CLAUDE.md` static.
 
-### Security, Privacy & Dual-Transport (`14` Subcommands)
+### Security, Privacy & Dual-Transport (`16` Subcommands)
 - **Physical `.bridge/exchange/` Isolation**: Raw logs, snapshots, and JSON state stay isolated inside `.bridge/internal/`; attaching only `.bridge/exchange/` guarantees OS-level separation.
 - **Secret, Local Data & PII Defense-in-Depth**:
   - Hard-excludes `.env*`, `*.pem`, `*.key`, `*credentials*`, SSH keys, **and local data/DB files** (`*.csv`, `*.tsv`, `*.xlsx`, `*.xls`, `*.pdf`, `*.db`, `*.sqlite*`, `*.parquet`, `*.duckdb`, `*.dump`, `*.bak`).

@@ -30,7 +30,7 @@ from .security import (
     format_audit_summary_md,
     format_audit_text,
 )
-from .skeleton import extract_skeleton
+from .skeleton import extract_skeleton, resolve_neighborhood
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 ASSETS_ROOT = PACKAGE_ROOT / "assets"
@@ -55,7 +55,26 @@ EXCHANGE_FILES = (
     "REVIEW_PACKET.md",
     "ROADMAP.md",
     "HANDOFF_LATEST.md",
+    "DESIGN_TOKENS.md",
 )
+
+STATEFUL_EXCHANGE_FILES = (
+    "STATE.md",
+    "ROADMAP.md",
+    "EXECUTION_BRIEF.md",
+    "FIX_BLUEPRINT.md",
+    "ERROR_PACKET.md",
+    "REVIEW_PACKET.md",
+    "HANDOFF_LATEST.md",
+    "DESIGN_TOKENS.md",
+)
+
+UI_PROFILES = {"web-fullstack", "mobile-app", "landing-static"}
+
+HOOK_START = "# >>> agy-looper pre-commit >>>"
+HOOK_END = "# <<< agy-looper pre-commit <<<"
+_STATE_BRANCH_RE = re.compile(r"(?im)^branch:\s*([^\r\n]+)$")
+_REAL_HEX_RE = re.compile(r"#[0-9A-Fa-f]{3,8}\b")
 
 INTERNAL_FILES = (
     "last_run.log",
@@ -478,8 +497,11 @@ def cmd_init(args: argparse.Namespace) -> int:
                 _record_contract_hash(target, name, _read_text_smart(dst))
 
     _write_local_runner(bridge_dir)
+    current_branch = _current_git_branch(target)
+    _set_state_branch_if_unset(exchange_dir / "STATE.md", current_branch)
 
     roadmap_created = False
+    design_tokens_created = False
     profile = getattr(args, "profile", None)
     detected_profile = detect_project_profile(target)
     if profile == "auto":
@@ -494,11 +516,15 @@ def cmd_init(args: argparse.Namespace) -> int:
         if args.force or not roadmap_path.exists():
             roadmap_path.write_text(roadmap_text, encoding="utf-8")
             roadmap_created = True
+        if _maybe_create_design_tokens(target, profile, force=args.force):
+            design_tokens_created = True
     elif not (exchange_dir / "ROADMAP.md").exists():
         print(
             f"- Detected project profile: {detected_profile} "
             "(run `agy-looper checklist --profile auto` to generate ROADMAP.md)."
         )
+    if design_tokens_created:
+        print(f"- Created UI design tokens template: {exchange_dir / 'DESIGN_TOKENS.md'}")
 
     # Archive deprecated .agents/workflows/bridge-*.md if upgrading from an older install
     archived_workflows: list[str] = []
@@ -1265,8 +1291,47 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
             )
 
     selected_files: list[Path] = []
+    around_raw = getattr(args, "around", None) or []
+    changed_only = bool(getattr(args, "changed", False))
     max_auto_files = 8 if getattr(args, "skeleton", False) else 6
-    if args.files:
+    neighbor_section = ""
+
+    if around_raw:
+        for raw_file in around_raw:
+            candidate = Path(raw_file)
+            resolved = candidate if candidate.is_absolute() else (target / candidate)
+            if not resolved.is_file():
+                print(f"Error: --around file not found: {raw_file}", file=sys.stderr)
+                return 1
+            selected_files.append(resolved)
+        forward_deps, reverse_deps = resolve_neighborhood(target, selected_files, max_neighbors=12)
+        neighbor_lines: list[str] = []
+        neighbor_budget = max(600, args.max_chars // 3)
+        for group_label, paths in (("Forward Imports", forward_deps), ("Reverse Callers", reverse_deps)):
+            if not paths:
+                continue
+            neighbor_lines.append(f"### {group_label}")
+            for npath in paths:
+                if neighbor_budget <= 120:
+                    break
+                try:
+                    nrel = npath.resolve().relative_to(target).as_posix()
+                except ValueError:
+                    nrel = npath.name
+                if is_excluded_path(nrel):
+                    continue
+                nraw = _read_text_smart(npath).strip()
+                if not nraw:
+                    continue
+                condensed, was_cond = extract_skeleton(npath, nraw)
+                excerpt = _truncate_text(condensed, min(neighbor_budget, 700))
+                tag = " (skeleton)" if was_cond else ""
+                block = f"#### `{nrel}`{tag}\n```text\n{excerpt}\n```"
+                neighbor_lines.append(block)
+                neighbor_budget -= len(block)
+        if neighbor_lines:
+            neighbor_section = "\n## 1-Hop Neighborhood (Imports & Callers)\n" + "\n\n".join(neighbor_lines) + "\n"
+    elif args.files:
         for raw_file in args.files:
             candidate = Path(raw_file)
             resolved = candidate if candidate.is_absolute() else (target / candidate)
@@ -1280,6 +1345,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         if _is_git_repo(target):
             ok_st, status_out = _run_git(target, ["status", "--porcelain"])
             if ok_st and status_out:
+                limit_git = 12 if changed_only else (max_auto_files // 2 + 1)
                 for line in status_out.splitlines():
                     if len(line) < 4:
                         continue
@@ -1292,31 +1358,42 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
                         if top_dir not in IGNORED_DIRS and not is_excluded_path(rel_part):
                             seen_paths.add(candidate.resolve())
                             selected_files.append(candidate)
-                    if len(selected_files) >= max_auto_files // 2 + 1:
+                    if len(selected_files) >= limit_git:
                         break
-        # 2. Add repo metadata defaults
-        for name in DEFAULT_CONTEXT_CANDIDATES:
-            if len(selected_files) >= max_auto_files:
-                break
-            candidate = target / name
-            if candidate.is_file() and candidate.resolve() not in seen_paths:
-                seen_paths.add(candidate.resolve())
-                selected_files.append(candidate)
-        # 3. Add framework entry points
-        entry_added = 0
-        for name in ENTRY_POINT_CANDIDATES:
-            if entry_added >= 3 or len(selected_files) >= max_auto_files:
-                break
-            candidate = target / name
-            if candidate.is_file() and candidate.resolve() not in seen_paths:
-                seen_paths.add(candidate.resolve())
-                selected_files.append(candidate)
-                entry_added += 1
+        # 2. Add repo metadata defaults & entry points (skipped in strict --changed mode)
+        if not changed_only:
+            for name in DEFAULT_CONTEXT_CANDIDATES:
+                if len(selected_files) >= max_auto_files:
+                    break
+                candidate = target / name
+                if candidate.is_file() and candidate.resolve() not in seen_paths:
+                    seen_paths.add(candidate.resolve())
+                    selected_files.append(candidate)
+            # 3. Add framework entry points
+            entry_added = 0
+            for name in ENTRY_POINT_CANDIDATES:
+                if entry_added >= 3 or len(selected_files) >= max_auto_files:
+                    break
+                candidate = target / name
+                if candidate.is_file() and candidate.resolve() not in seen_paths:
+                    seen_paths.add(candidate.resolve())
+                    selected_files.append(candidate)
+                    entry_added += 1
 
     use_skeleton = bool(getattr(args, "skeleton", False))
     file_sections: list[str] = []
-    if args.files:
-        remaining = max(800, args.max_chars - len(tree_text) - len(state_text) - 250)
+    design_tokens_path = _exchange_dir(target) / "DESIGN_TOKENS.md"
+    design_tokens_section = ""
+    if design_tokens_path.is_file():
+        dt_text = _read_text_smart(design_tokens_path).strip()
+        if _is_design_tokens_populated(dt_text):
+            design_tokens_section = (
+                "\n## Design Tokens (.bridge/exchange/DESIGN_TOKENS.md)\n"
+                f"```markdown\n{_truncate_text(dt_text, 900)}\n```\n"
+            )
+    if args.files or around_raw or changed_only:
+        reserved = len(tree_text) + len(state_text) + len(neighbor_section) + len(design_tokens_section) + 300
+        remaining = max(800, args.max_chars - reserved)
         per_file_budget = max(400, remaining // max(1, len(selected_files)))
     else:
         per_file_budget = max(400, (args.max_chars // 2) // max(1, len(selected_files)))
@@ -1346,8 +1423,10 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         f"```text\n{tree_text}\n```\n\n"
         "## Current State (.bridge/exchange/STATE.md)\n"
         f"```markdown\n{state_text}\n```\n"
-        f"{roadmap_section}\n"
+        f"{roadmap_section}"
+        f"{design_tokens_section}\n"
         f"## Key Files\n{files_block}\n"
+        f"{neighbor_section}"
     )
 
     redactions = 0
@@ -1544,6 +1623,8 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     proj_name = target.name
 
     state_path = exchange_dir / "STATE.md"
+    current_branch = _current_git_branch(target)
+    _set_state_branch_if_unset(state_path, current_branch)
     state_text = (
         _truncate_text(_read_text_smart(state_path).strip(), MAX_STATE_CHARS)
         if state_path.exists()
@@ -1590,9 +1671,11 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     next_step = (getattr(args, "next", None) or "").strip() or "Review STATE.md and continue the next unchecked item or brief."
     note_section = f"\n## Locked Session Notes\n- {note}\n" if note else ""
 
+    branch_line = f"- **Branch:** `{current_branch}`\n" if current_branch else ""
     summary = (
         f"# Session Handoff: {proj_name}\n\n"
         f"- **Updated:** {now_iso}\n"
+        f"{branch_line}"
         f"- **Source of Truth:** `.bridge/exchange/STATE.md` (single ledger, no duplicate tracking)\n"
         f"- **Circuit Breaker:** {strike_line}\n"
         f"{note_section}\n"
@@ -1722,6 +1805,7 @@ def _pull_to_bridge(
     exchange_dir = _exchange_dir(target)
     dst_path = exchange_dir / filename
     metric_key = "briefs_pulled" if filename == "EXECUTION_BRIEF.md" else "fixes_pulled"
+    _check_branch_mismatch(target)
 
     if getattr(args, "disk", False):
         if not dst_path.is_file():
@@ -1849,6 +1933,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
         print("Reset 2-Strike counter (0/2).")
         return 0
 
+    mismatched, cur_branch, state_branch = _check_branch_mismatch(target)
+    if mismatched and getattr(args, "strict_branch", False):
+        print(
+            f"Error: --strict-branch aborted verify (active '{cur_branch}' != STATE.md '{state_branch}').",
+            file=sys.stderr,
+        )
+        return 3
+
     contract_path, contract_kind = _resolve_active_contract(target, getattr(args, "source", "auto"))
     planned_targets: set[str] = set()
     cmd = args.cmd
@@ -1949,6 +2041,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     )
         state_path = exchange_dir / "STATE.md"
         if state_path.is_file():
+            # Only fill Branch if unset; never overwrite a mismatched branch silently.
+            _set_state_branch_if_unset(state_path, _current_git_branch(target))
             state_lines = len(_read_text_smart(state_path).splitlines())
             if state_lines > 45:
                 print(
@@ -2175,6 +2269,8 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     exchange_dir.mkdir(parents=True, exist_ok=True)
     roadmap_path.write_text(rendered, encoding="utf-8")
     print(f"Wrote {roadmap_path} (profile: {profile})")
+    if _maybe_create_design_tokens(target, profile, force=False):
+        print(f"Created UI design tokens template: {exchange_dir / 'DESIGN_TOKENS.md'}")
     print(format_roadmap_status(rendered))
     print("\n" + format_active_phase(rendered))
     return 0
@@ -2316,10 +2412,314 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _current_git_branch(target: Path) -> str | None:
+    """Return active Git branch name, or None if not Git / detached HEAD / no commits."""
+    if not _is_git_repo(target):
+        return None
+    ok, out = _run_git(target, ["rev-parse", "--abbrev-ref", "HEAD"])
+    branch = out.strip()
+    if not ok or not branch or branch == "HEAD":
+        return None
+    return branch
+
+
+def _read_state_branch(state_path: Path) -> str | None:
+    """Extract Branch: metadata from STATE.md if set."""
+    if not state_path.is_file():
+        return None
+    text = _read_text_smart(state_path)
+    m = _STATE_BRANCH_RE.search(text)
+    if not m:
+        return None
+    val = m.group(1).strip().strip("`")
+    if not val or val.lower() in {"(unset)", "unset", "none", "n/a"} or val.startswith("<"):
+        return None
+    return val
+
+
+def _set_state_branch_if_unset(state_path: Path, branch: str | None) -> bool:
+    """Fill `Branch:` in STATE.md only when missing or placeholder (never overwrites a real branch)."""
+    if not branch or not state_path.is_file():
+        return False
+    if _read_state_branch(state_path) is not None:
+        return False
+    text = _read_text_smart(state_path)
+    if _STATE_BRANCH_RE.search(text):
+        updated = _STATE_BRANCH_RE.sub(f"Branch: {branch}", text, count=1)
+    else:
+        lines = text.splitlines()
+        if lines and lines[0].lstrip().startswith("#"):
+            lines.insert(1, f"Branch: {branch}")
+        else:
+            lines.insert(0, f"Branch: {branch}")
+        updated = "\n".join(lines).rstrip("\r\n") + "\n"
+    state_path.write_text(updated, encoding="utf-8")
+    return True
+
+
+def _check_branch_mismatch(target: Path) -> tuple[bool, str, str]:
+    """Warn if current Git branch differs from STATE.md `Branch:` metadata."""
+    cur_branch = _current_git_branch(target)
+    state_branch = _read_state_branch(_exchange_dir(target) / "STATE.md")
+    if cur_branch and state_branch and cur_branch != state_branch:
+        print(
+            f"[WARN] Branch mismatch: current Git branch is '{cur_branch}', "
+            f"but STATE.md tracks '{state_branch}'. Run 'agy-looper handoff' before switching tasks "
+            "or update STATE.md Branch."
+        )
+        return True, cur_branch, state_branch
+    return False, cur_branch or "", state_branch or ""
+
+
+def _maybe_create_design_tokens(target: Path, profile: str, *, force: bool = False) -> bool:
+    """Create compact DESIGN_TOKENS.md (<= 40 lines) only for UI profiles."""
+    if profile not in UI_PROFILES:
+        return False
+    src = ASSETS_ROOT / "bridge" / "DESIGN_TOKENS.md"
+    if not src.is_file():
+        return False
+    dst = _exchange_dir(target) / "DESIGN_TOKENS.md"
+    if dst.exists() and not force:
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return True
+
+
+def _is_design_tokens_populated(text: str) -> bool:
+    """Return True if DESIGN_TOKENS.md contains at least one real hex color or custom font."""
+    if _REAL_HEX_RE.search(text):
+        return True
+    for line in text.splitlines():
+        low = line.lower()
+        if "heading font:" in low and "<font>" not in low:
+            return True
+    return False
+
+
+def _detect_installed_agents(target: Path) -> list[str]:
+    """Detect installed IDE agent adapters matching AGENT_FILE_MAP layout."""
+    found: list[str] = []
+    has_agy_rule = (target / ".agents" / "rules" / "bridge-cache-guard.md").is_file()
+    has_agy_skill = (target / ".agents" / "skills" / "agy-bridge" / "SKILL.md").is_file()
+    if has_agy_rule:
+        found.append("agy")
+    elif has_agy_skill:
+        found.append("codex")
+    if (
+        (target / ".claude" / "commands" / "bridge-exec.md").is_file()
+        or (target / ".claude" / "rules" / "bridge-cache-guard.md").is_file()
+    ):
+        found.append("claude")
+    if (target / ".cursor" / "rules" / "agy-bridge.mdc").is_file():
+        found.append("cursor")
+    return found or ["agy"]
+
+
+def _build_precommit_block(strict: bool = False) -> str:
+    """Build a single-run, Windows/POSIX-safe pre-commit hook block."""
+    flag = " --strict" if strict else ""
+    py_probe = 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)'
+    return "\n".join(
+        [
+            HOOK_START,
+            "_agy_run_audit() {",
+            '  if [ -f ".bridge/run.py" ]; then',
+            f'    if command -v python >/dev/null 2>&1 && python -c "{py_probe}" >/dev/null 2>&1; then',
+            f"      python .bridge/run.py audit --staged{flag}",
+            f'    elif command -v python3 >/dev/null 2>&1 && python3 -c "{py_probe}" >/dev/null 2>&1; then',
+            f"      python3 .bridge/run.py audit --staged{flag}",
+            f'    elif command -v py >/dev/null 2>&1 && py -3 -c "{py_probe}" >/dev/null 2>&1; then',
+            f"      py -3 .bridge/run.py audit --staged{flag}",
+            "    elif command -v agy-looper >/dev/null 2>&1; then",
+            f"      agy-looper audit --staged{flag}",
+            "    else",
+            '      echo "[agy-looper] Warning: Python 3.10+ or agy-looper not found; skipping staged audit." >&2',
+            "      return 0",
+            "    fi",
+            "  elif command -v agy-looper >/dev/null 2>&1; then",
+            f"    agy-looper audit --staged{flag}",
+            "  else",
+            "    return 0",
+            "  fi",
+            "}",
+            "_agy_run_audit",
+            "_agy_rc=$?",
+            'if [ "$_agy_rc" -ne 0 ]; then',
+            '  exit "$_agy_rc"',
+            "fi",
+            HOOK_END,
+        ]
+    )
+
+
+def _strip_hook_block(text: str) -> str:
+    """Remove the agy-looper marker block from pre-commit text, preserving user content."""
+    pattern = re.compile(
+        rf"\r?\n?{re.escape(HOOK_START)}[\s\S]*?{re.escape(HOOK_END)}\r?\n?",
+    )
+    cleaned = pattern.sub("\n", text)
+    return cleaned.strip("\r\n") + ("\n" if cleaned.strip() else "")
+
+
+def cmd_hook(args: argparse.Namespace) -> int:
+    """Install, uninstall, or inspect the non-destructive Git pre-commit security hook."""
+    target = Path(args.target).resolve()
+    action = args.action
+    if not (target / ".git").exists():
+        print(f"Error: {target} is not a Git repository (run `git init` first).", file=sys.stderr)
+        return 1
+
+    hook_path = target / ".git" / "hooks" / "pre-commit"
+
+    if action == "status":
+        if not hook_path.is_file():
+            print("Hook status: not installed (.git/hooks/pre-commit missing).")
+            return 0
+        content = hook_path.read_text(encoding="utf-8", errors="replace")
+        if HOOK_START in content and HOOK_END in content:
+            strict_mode = "--strict" in content[content.find(HOOK_START) : content.find(HOOK_END)]
+            mode_label = "strict (blocks MEDIUM/HIGH/CRITICAL)" if strict_mode else "default (blocks HIGH/CRITICAL)"
+            print(f"Hook status: installed ({mode_label}) at {hook_path}")
+        else:
+            print(f"Hook status: not installed (existing custom pre-commit hook present at {hook_path}).")
+        return 0
+
+    if action == "uninstall":
+        if not hook_path.is_file():
+            print("No pre-commit hook found; nothing to uninstall.")
+            return 0
+        content = hook_path.read_text(encoding="utf-8", errors="replace")
+        if HOOK_START not in content or HOOK_END not in content:
+            print("No agy-looper block found in pre-commit hook; left existing hook untouched.")
+            return 0
+        remaining = _strip_hook_block(content)
+        stripped_meaningful = "\n".join(
+            ln for ln in remaining.splitlines() if ln.strip() and not ln.strip().startswith("#!")
+        )
+        if not stripped_meaningful:
+            hook_path.unlink()
+            print(f"Removed agy-looper pre-commit hook ({hook_path}).")
+        else:
+            hook_path.write_text(remaining, encoding="utf-8", newline="\n")
+            print(f"Removed agy-looper block from {hook_path} (preserved existing hook content).")
+        return 0
+
+    # install
+    strict = bool(getattr(args, "strict", False))
+    block = _build_precommit_block(strict=strict)
+    hook_path.parent.mkdir(parents=True, exist_ok=True)
+    if hook_path.is_file():
+        existing = hook_path.read_text(encoding="utf-8", errors="replace")
+        if HOOK_START in existing and HOOK_END in existing:
+            pattern = re.compile(rf"{re.escape(HOOK_START)}[\s\S]*?{re.escape(HOOK_END)}")
+            updated = pattern.sub(block, existing, count=1)
+            action_label = "Updated existing"
+        else:
+            sep = "\n\n" if existing.strip() else ""
+            updated = existing.rstrip("\r\n") + sep + block + "\n"
+            action_label = "Appended to existing"
+    else:
+        updated = "#!/bin/sh\n\n" + block + "\n"
+        action_label = "Installed"
+
+    hook_path.write_text(updated, encoding="utf-8", newline="\n")
+    if os.name != "nt":
+        try:
+            mode = hook_path.stat().st_mode
+            hook_path.chmod(mode | 0o111)
+        except OSError:
+            pass
+    print(f"{action_label} agy-looper pre-commit hook at {hook_path} (strict={strict}).")
+    return 0
+
+
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    """Non-destructively upgrade agent skills/rules, .bridge/run.py, and ignore files."""
+    target = Path(args.target).resolve()
+    if not target.is_dir():
+        print(f"Error: target directory not found: {target}", file=sys.stderr)
+        return 1
+
+    raw_agent = (getattr(args, "agent", "auto") or "auto").strip().lower()
+    if raw_agent == "auto":
+        agents = _detect_installed_agents(target)
+    else:
+        try:
+            agents = _resolve_agents(raw_agent)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    updated_files: list[str] = []
+    copied_dsts: set[Path] = set()
+
+    for agent_name in agents:
+        for src_rel, dst_rel in AGENT_FILE_MAP[agent_name]:
+            src = ASSETS_ROOT / src_rel
+            dst = target / dst_rel
+            if not src.exists() or dst in copied_dsts:
+                continue
+            copied_dsts.add(dst)
+            if not dry_run:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if src.resolve() != dst.resolve():
+                    shutil.copy2(src, dst)
+            updated_files.append(dst_rel)
+
+    bridge_dir = _bridge_dir(target)
+    exchange_dir = _exchange_dir(target)
+    internal_dir = _internal_dir(target)
+    if not dry_run:
+        bridge_dir.mkdir(parents=True, exist_ok=True)
+        exchange_dir.mkdir(parents=True, exist_ok=True)
+        internal_dir.mkdir(parents=True, exist_ok=True)
+        _migrate_legacy_bridge_layout(target)
+        _write_local_runner(bridge_dir)
+    updated_files.append(".bridge/run.py")
+
+    if not dry_run:
+        for entry in BRIDGE_GITIGNORE_ENTRIES:
+            _ensure_ignore_entry(target, entry, ".gitignore")
+        for entry in GEMINIIGNORE_ENTRIES:
+            _ensure_ignore_entry(target, entry, ".geminiignore")
+        for entry in ANTIGRAVITYIGNORE_ENTRIES:
+            _ensure_ignore_entry(target, entry, ".antigravityignore")
+        if "agy" in agents:
+            legacy_dir = target / ".agents" / "workflows"
+            for legacy_name in ("bridge-context.md", "bridge-exec.md", "bridge-fix.md"):
+                legacy_file = legacy_dir / legacy_name
+                if legacy_file.is_file():
+                    backup_file = legacy_dir / f"{legacy_name}.bak"
+                    if not backup_file.exists():
+                        legacy_file.rename(backup_file)
+                    else:
+                        legacy_file.unlink()
+
+    preserved = [name for name in STATEFUL_EXCHANGE_FILES if (exchange_dir / name).exists()]
+    if (internal_dir / "metrics.json").exists():
+        preserved.append(".bridge/internal/metrics.json")
+
+    mode_prefix = "[DRY-RUN] Would upgrade" if dry_run else "Upgraded"
+    print(f"{mode_prefix} gemini-agy-looper in {target}")
+    print(f"- Agents: {', '.join(agents)} ({len(updated_files)} infra file(s) refreshed)")
+    if preserved:
+        print(f"- Preserved stateful files untouched: {', '.join(preserved)}")
+    else:
+        print("- Preserved stateful files untouched: (none present yet)")
+    return 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run deterministic stdlib security & hygiene audit (SEC-001..SEC-008)."""
     target = Path(args.target).resolve()
-    result = audit_project(target, max_findings=max(1, int(args.max_findings)))
+    staged_only = bool(getattr(args, "staged", False))
+    result = audit_project(
+        target,
+        max_findings=max(1, int(args.max_findings)),
+        staged_only=staged_only,
+    )
     strict = bool(getattr(args, "strict", False))
 
     if getattr(args, "write", False):
@@ -2366,8 +2766,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--force", action="store_true", help="Overwrite existing .bridge/ files.")
     p_init.set_defaults(func=cmd_init)
 
+    p_upg = subparsers.add_parser(
+        "upgrade",
+        help="Non-destructively refresh agent skills/rules, .bridge/run.py, and ignore files.",
+    )
+    p_upg.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_upg.add_argument(
+        "--agent",
+        default="auto",
+        help="Agent profile(s): auto, agy, claude, cursor, codex, all, or comma-separated (default: auto).",
+    )
+    p_upg.add_argument("--dry-run", action="store_true", help="Preview files to update without writing.")
+    p_upg.set_defaults(func=cmd_upgrade)
+
     p_ctx = subparsers.add_parser("pack-context", help="Copy compact, redacted repo context to clipboard.")
     p_ctx.add_argument("--files", nargs="+", help="Specific files to include in the context packet.")
+    p_ctx.add_argument(
+        "--changed",
+        action="store_true",
+        help="Focus strictly on modified/untracked files from git status (omits default README/package padding).",
+    )
+    p_ctx.add_argument(
+        "--around",
+        nargs="+",
+        metavar="FILE",
+        help="Pack target file(s) plus 1-hop neighborhood skeletons (imports & reverse callers).",
+    )
     p_ctx.add_argument(
         "--max-chars",
         type=int,
@@ -2483,6 +2907,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--no-redact", action="store_true", help="Disable secret redaction on Strike 2.")
     p_ver.add_argument("--osc52", action="store_true", help="Force OSC 52 on Strike 2.")
     p_ver.add_argument("--reset", action="store_true", help="Reset the consecutive strike counter.")
+    p_ver.add_argument(
+        "--strict-branch",
+        action="store_true",
+        help="Abort with exit code 3 if current Git branch differs from STATE.md Branch.",
+    )
     p_ver.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_ver.set_defaults(func=cmd_verify)
 
@@ -2535,6 +2964,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_aud.add_argument("--json", action="store_true", help="Output redacted findings as JSON.")
     p_aud.add_argument(
+        "--staged",
+        action="store_true",
+        help="Scan only Git staged files (ACMR) for fast pre-commit enforcement.",
+    )
+    p_aud.add_argument(
         "--strict",
         action="store_true",
         help="Exit with code 1 on MEDIUM findings too (default: CRITICAL/HIGH only).",
@@ -2551,6 +2985,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum findings to display (default: 50).",
     )
     p_aud.set_defaults(func=cmd_audit)
+
+    p_hook = subparsers.add_parser(
+        "hook",
+        help="Install, uninstall, or check the non-destructive Git pre-commit audit hook.",
+    )
+    p_hook.add_argument("action", choices=("install", "uninstall", "status"), help="Hook action.")
+    p_hook.add_argument("--strict", action="store_true", help="Block MEDIUM findings too when installing.")
+    p_hook.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_hook.set_defaults(func=cmd_hook)
 
     return parser
 

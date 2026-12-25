@@ -2,6 +2,14 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.6.0` (2026-12-25) - Pre-Commit Guard, 1-Hop Context, Branch Guard, Upgrade & Design Tokens
+- Added **`audit --staged`** and **`agy-looper hook`** (`install`, `uninstall`, `status`, subcommand #15) for non-destructive Git pre-commit security checks. Uses marker-bounded injection (`# >>> agy-looper pre-commit >>>`), preserves existing user hooks, checks Python 3.10+ cleanly on Windows/POSIX (avoiding Store stubs and duplicate `||` retries), and propagates exit codes faithfully.
+- Added **`pack-context --changed`** (strict modified/untracked focus without README/package padding) and **`--around FILE...`** powered by `skeleton.resolve_neighborhood()` (1-hop forward imports + reverse callers; accurate Python AST & JS/TS/Vue/Svelte with `@/` alias, best-effort Dart/PHP/Rust, respects secret/data exclusions and `--max-chars`).
+- Added **Branch-Mismatch Guard** via `Branch:` metadata in `STATE.md`, warning on `pull-brief`, `pull-fix`, and `verify` (with optional `--strict-branch` exit `3`) without silently overwriting a mismatched branch.
+- Added **`agy-looper upgrade`** (subcommand #16, `--agent auto|...`, `--dry-run`) to refresh skills/rules, `.bridge/run.py`, and ignore files while leaving all stateful contracts (`STATE.md`, `ROADMAP.md`, `DESIGN_TOKENS.md`, briefs, metrics) untouched.
+- Added compact **`DESIGN_TOKENS.md`** (`<= 40` lines), auto-created only for UI profiles (`web-fullstack`, `mobile-app`, `landing-static`) and injected into `pack-context` only once populated; documented live `Schema Source:` pointers in `STATE.md`.
+- Added 9 unit tests (total **`50/50`** passing across Ubuntu & Windows Python 3.10-3.13) and synced `site/index.html` (`16 perintah`, `50/50 tes`, `v0.6.0`).
+
 ## `v0.5.0` (2026-12-25) - Role Separation, Decision Gate & Security Audit (`agy-looper audit`)
 - Added **`agy-looper audit`** (`gemini_agy_bridge/security.py`, 100% stdlib, `SEC-001` to `SEC-008`) detecting client-exposed secret env vars (`NEXT_PUBLIC_`/`VITE_`/`PUBLIC_`/`REACT_APP_`/`EXPO_PUBLIC_` + `sb_secret_`), Git-tracked `.env` files, Supabase-aware missing RLS & permissive `USING (true)` policies, hardcoded secrets (reusing `redactor.py`), dangerous execution/XSS/SQLi patterns (`shell=True`, `dangerouslySetInnerHTML`, `eval`, interpolated SQL), production misconfigs (`DEBUG = True`, wildcard CORS + credentials), missing Git/`.env.example`, and newly added dependencies in `git diff` (anti-slopsquatting).
 - Supports `--json` (strictly clean stdout; `--write` notice goes to `stderr`), `--strict`, `--write` (`.bridge/exchange/AUDIT_PACKET.md`), `--max-findings`, and inline suppression (`# agy-audit: ignore` / `// agy-audit: ignore` / `-- agy-audit: ignore`).

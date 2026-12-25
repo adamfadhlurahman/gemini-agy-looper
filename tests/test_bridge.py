@@ -1203,6 +1203,217 @@ class BridgeCLITests(unittest.TestCase):
             self.assertEqual(cli.main(["checklist", "--target", str(t), "--profile", "auto"]), 0)
             self.assertIn("PROJECT_ROADMAP (web-fullstack)", (t / ".bridge/exchange/ROADMAP.md").read_text(encoding="utf-8"))
 
+    def test_audit_staged_only_scans_staged_files_and_catches_staged_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._init_git(target)
+            # Commit a clean baseline
+            (target / "README.md").write_text("# Demo\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=target, check=True, capture_output=True)
+
+            # Unstaged dirty file should be ignored by --staged
+            (target / "dirty.py").write_text("DEBUG = True\n", encoding="utf-8")
+            buf_empty = io.StringIO()
+            with redirect_stdout(buf_empty):
+                rc_empty = cli.main(["audit", "--target", str(target), "--staged"])
+            self.assertEqual(rc_empty, 0)
+            self.assertIn("No staged files", buf_empty.getvalue())
+
+            # Stage a .env file -> SEC-002 CRITICAL
+            (target / ".env").write_text("NEXT_PUBLIC_SERVICE_ROLE_KEY=secretval\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-f", ".env"], cwd=target, check=True)
+            buf_env = io.StringIO()
+            with redirect_stdout(buf_env):
+                rc_env = cli.main(["audit", "--target", str(target), "--staged"])
+            self.assertEqual(rc_env, 1)
+            out = buf_env.getvalue()
+            self.assertIn("SEC-002", out)
+            self.assertIn("SEC-001", out)
+            self.assertNotIn("secretval", out)
+            self.assertNotIn("dirty.py", out)
+
+    def test_hook_install_status_and_uninstall_preserves_existing_hook(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._init_git(target)
+            hook_path = target / ".git" / "hooks" / "pre-commit"
+            hook_path.parent.mkdir(parents=True, exist_ok=True)
+            hook_path.write_text("#!/bin/sh\necho user-custom-hook\n", encoding="utf-8")
+
+            self.assertEqual(cli.main(["hook", "install", "--target", str(target)]), 0)
+            content = hook_path.read_text(encoding="utf-8")
+            self.assertIn("echo user-custom-hook", content)
+            self.assertIn(cli.HOOK_START, content)
+            self.assertIn(cli.HOOK_END, content)
+            # Ensure no double-run `||` retry bug on audit --staged
+            self.assertNotIn("audit --staged ||", content)
+
+            # Idempotent reinstall
+            self.assertEqual(cli.main(["hook", "install", "--target", str(target), "--strict"]), 0)
+            content2 = hook_path.read_text(encoding="utf-8")
+            self.assertEqual(content2.count(cli.HOOK_START), 1)
+            self.assertIn("--strict", content2)
+
+            buf_st = io.StringIO()
+            with redirect_stdout(buf_st):
+                self.assertEqual(cli.main(["hook", "status", "--target", str(target)]), 0)
+            self.assertIn("installed", buf_st.getvalue())
+            self.assertIn("strict", buf_st.getvalue())
+
+            # Uninstall preserves user's custom hook line
+            self.assertEqual(cli.main(["hook", "uninstall", "--target", str(target)]), 0)
+            after = hook_path.read_text(encoding="utf-8")
+            self.assertIn("echo user-custom-hook", after)
+            self.assertNotIn(cli.HOOK_START, after)
+
+    def test_pack_context_around_resolves_forward_imports_and_reverse_callers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(target)]), 0)
+            (target / "src").mkdir()
+            (target / "src" / "helper.py").write_text("def calc_tax(x: int) -> int:\n    return x * 2\n", encoding="utf-8")
+            (target / "src" / "service.py").write_text(
+                "from src.helper import calc_tax\n\ndef compute(n: int) -> int:\n    return calc_tax(n)\n",
+                encoding="utf-8",
+            )
+            (target / "src" / "caller.py").write_text(
+                "from src.service import compute\n\ndef run():\n    return compute(5)\n",
+                encoding="utf-8",
+            )
+            (target / ".env").write_text("API_KEY=should_never_leak\n", encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(["pack-context", "--target", str(target), "--around", "src/service.py", "--skeleton"])
+            self.assertEqual(rc, 0)
+            packet = captured[-1]
+            self.assertIn("## 1-Hop Neighborhood (Imports & Callers)", packet)
+            self.assertIn("src/helper.py", packet)
+            self.assertIn("src/caller.py", packet)
+            self.assertNotIn("should_never_leak", packet)
+
+    def test_pack_context_changed_includes_modified_git_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._init_git(target)
+            (target / "README.md").write_text("# Default Readme\n", encoding="utf-8")
+            (target / "feature.py").write_text("def hello():\n    return 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md", "feature.py"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=target, check=True, capture_output=True)
+            (target / "feature.py").write_text("def hello():\n    return 42\n", encoding="utf-8")
+
+            captured: list[str] = []
+            with mock.patch.object(
+                cli, "copy_to_clipboard", side_effect=lambda t, **_: (captured.append(t) or True, "mock")
+            ):
+                rc = cli.main(["pack-context", "--target", str(target), "--changed"])
+            self.assertEqual(rc, 0)
+            pkt = captured[-1]
+            self.assertIn("feature.py", pkt)
+            self.assertNotIn("### `README.md`", pkt)
+
+    def test_branch_mismatch_guard_warns_and_strict_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._init_git(target)
+            (target / "README.md").write_text("# Init\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=target, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=target, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-b", "feat/alpha"], cwd=target, check=True, capture_output=True)
+            self.assertEqual(cli.main(["init", "--target", str(target)]), 0)
+
+            state_path = target / ".bridge" / "exchange" / "STATE.md"
+            self.assertIn("Branch: feat/alpha", state_path.read_text(encoding="utf-8"))
+
+            subprocess.run(["git", "checkout", "-b", "feat/beta"], cwd=target, check=True, capture_output=True)
+            buf_warn = io.StringIO()
+            with redirect_stdout(buf_warn):
+                rc_warn = cli.main(["verify", "--target", str(target), "--cmd", f'"{sys.executable}" -c "pass"'])
+            self.assertEqual(rc_warn, 0)
+            self.assertIn("Branch mismatch", buf_warn.getvalue())
+            # Must NOT silently overwrite STATE.md Branch on mismatch
+            self.assertIn("Branch: feat/alpha", state_path.read_text(encoding="utf-8"))
+
+            rc_strict = cli.main([
+                "verify", "--target", str(target), "--strict-branch",
+                "--cmd", f'"{sys.executable}" -c "pass"',
+            ])
+            self.assertEqual(rc_strict, 3)
+
+    def test_upgrade_updates_agent_files_without_overwriting_stateful_exchange(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(target), "--profile", "web-fullstack"]), 0)
+            exchange = target / ".bridge" / "exchange"
+            sentinel_state = "# STATE\nBranch: main\n- KEEP_ME_STATE\n"
+            sentinel_tokens = "# DESIGN_TOKENS\n- Primary: #F08787\n"
+            sentinel_brief = "# EXECUTION_BRIEF\n## Goal\nKEEP_ME_BRIEF\n"
+            (exchange / "STATE.md").write_text(sentinel_state, encoding="utf-8")
+            (exchange / "DESIGN_TOKENS.md").write_text(sentinel_tokens, encoding="utf-8")
+            (exchange / "EXECUTION_BRIEF.md").write_text(sentinel_brief, encoding="utf-8")
+
+            # Tamper agent rule to simulate an older version
+            rule_path = target / ".agents" / "rules" / "bridge-cache-guard.md"
+            rule_path.write_text("# Old Rule\n", encoding="utf-8")
+
+            self.assertEqual(cli.main(["upgrade", "--target", str(target), "--agent", "auto"]), 0)
+            self.assertIn("DESIGN_TOKENS.md", rule_path.read_text(encoding="utf-8"))
+            self.assertEqual((exchange / "STATE.md").read_text(encoding="utf-8"), sentinel_state)
+            self.assertEqual((exchange / "DESIGN_TOKENS.md").read_text(encoding="utf-8"), sentinel_tokens)
+            self.assertEqual((exchange / "EXECUTION_BRIEF.md").read_text(encoding="utf-8"), sentinel_brief)
+
+    def test_design_tokens_created_only_for_ui_profiles_and_under_40_lines(self) -> None:
+        for ui_profile in ("web-fullstack", "mobile-app", "landing-static"):
+            with tempfile.TemporaryDirectory() as tmp:
+                t = Path(tmp)
+                self.assertEqual(cli.main(["init", "--target", str(t), "--profile", ui_profile]), 0)
+                dt = t / ".bridge" / "exchange" / "DESIGN_TOKENS.md"
+                self.assertTrue(dt.is_file(), f"Missing DESIGN_TOKENS.md for {ui_profile}")
+                self.assertLessEqual(len(dt.read_text(encoding="utf-8").splitlines()), 40)
+
+        for non_ui_profile in ("cli-script", "api-backend", "data-ai"):
+            with tempfile.TemporaryDirectory() as tmp:
+                t = Path(tmp)
+                self.assertEqual(cli.main(["init", "--target", str(t), "--profile", non_ui_profile]), 0)
+                dt = t / ".bridge" / "exchange" / "DESIGN_TOKENS.md"
+                self.assertFalse(dt.exists(), f"Should not create DESIGN_TOKENS.md for {non_ui_profile}")
+
+    def test_skill_assets_sync_v060_and_cache_guard_under_25_lines(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        pairs = (
+            ("gemini-skill/agy-architect/SKILL.md", "gemini_agy_bridge/assets/gemini/SKILL.md"),
+            (".agents/skills/agy-bridge/SKILL.md", "gemini_agy_bridge/assets/agents/agy/SKILL.md"),
+            (".agents/rules/bridge-cache-guard.md", "gemini_agy_bridge/assets/agents/agy/bridge-cache-guard.md"),
+        )
+        for src_rel, dst_rel in pairs:
+            self.assertEqual(
+                (repo_root / src_rel).read_bytes(),
+                (repo_root / dst_rel).read_bytes(),
+                f"Asset mismatch: {src_rel}",
+            )
+        rule_lines = (repo_root / ".agents/rules/bridge-cache-guard.md").read_text(encoding="utf-8").splitlines()
+        self.assertLess(len(rule_lines), 25)
+        self.assertIn("DESIGN_TOKENS.md", "\n".join(rule_lines))
+        arch_text = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Schema Source", arch_text)
+        self.assertIn("DESIGN_TOKENS.md", arch_text)
+
+    def test_cli_subcommand_count_is_16_and_help_works(self) -> None:
+        parser = cli.build_parser()
+        sub_actions = [a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict)]
+        self.assertTrue(sub_actions)
+        cmds = set(sub_actions[0].choices.keys())
+        expected = {
+            "init", "upgrade", "pack-context", "pack-error", "pack-state",
+            "handoff", "pull-brief", "pull-fix", "verify", "rollback",
+            "stats", "skill", "checklist", "audit", "hook", "doctor",
+        }
+        self.assertEqual(cmds, expected)
+        self.assertEqual(len(cmds), 16)
+
 
 if __name__ == "__main__":
     unittest.main()
