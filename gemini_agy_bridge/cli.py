@@ -2803,8 +2803,10 @@ def cmd_watch(args: argparse.Namespace) -> int:
                     if exec_mode == "agy" and not exec_cmd:
                         exec_prompt = (
                             f"{prompt_msg} (headless edit-only mode: read .bridge/exchange/{filename}, "
-                            ".bridge/exchange/STATE.md, and only the listed ## Target Files; apply the edits "
-                            "and update STATE.md; do NOT run shell/terminal commands because watch runs "
+                            ".bridge/exchange/STATE.md, and only the listed ## Target Files; use ONLY built-in "
+                            "`read_file`, `edit_file`, and `write_file` tools to apply edits and update STATE.md; "
+                            "do NOT run shell/terminal commands and do NOT call MCP tools like `mcp_*` because "
+                            "headless mode cannot prompt for `command` or `mcp` permissions; watch runs "
                             "`agy-looper verify` immediately after you exit)."
                         )
                     argv, use_shell = _build_watch_exec_argv(
@@ -2841,12 +2843,20 @@ def cmd_watch(args: argparse.Namespace) -> int:
                         print(f"[STOP] Executor CLI not found: {exc}. Switching safely to manual hint.")
                         return 1
 
-                    if exec_mode == "agy" and not exec_cmd and 'required the "command" permission' in combined_out.lower():
+                    perm_match = (
+                        re.search(r'required the "([^"]+)" permission', combined_out, re.IGNORECASE)
+                        or re.search(r"no output produced.*permission", combined_out, re.IGNORECASE)
+                        if (exec_mode == "agy" and not exec_cmd)
+                        else None
+                    )
+                    if perm_match:
+                        perm_kind = perm_match.group(1) if perm_match.lastindex else "tool"
                         copied, info = copy_to_clipboard(prompt_msg, use_osc52=bool(getattr(args, "osc52", False)))
                         print(
-                            "\n[GUARD] Headless `agy -p` stopped because the brief tried to run a terminal command "
+                            f"\n[GUARD] Headless `agy -p` stopped because a tool required the `{perm_kind}` permission "
                             "(headless mode cannot click Approve for security)."
                         )
+                        print(f"- Skipped host `verify` so untouched files are not falsely reported as PASS.")
                         print(f"- Copied `{prompt_msg}` to clipboard" + (f" via {info}." if copied else "."))
                         print("- Open the interactive AGY chat, press Ctrl+V + Enter (or run notify-only `agy-looper watch`).")
                         return 1

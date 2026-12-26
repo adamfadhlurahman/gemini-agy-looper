@@ -2,6 +2,10 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.9.3` (2026-12-26) - Block `mcp` Calls in Headless `agy -p` & Generic Permission Guard
+- Fixed the second headless `agy -p` permission auto-deny discovered during live Windows testing: when global MCP routing plugins (such as `agy-fast_fast`) are active, `agy -p` attempts `mcp_*` calls and gets auto-denied (`required the "mcp" permission`). Now `watch --exec agy` instructs `agy -p` to use **only built-in `read_file`, `edit_file`, and `write_file`** (no shell commands and no `mcp_*` calls).
+- Generalized the permission-denied detector in `cmd_watch` to catch **any** `required the "<type>" permission` / `no output produced ... permission` message (`command`, `mcp`, etc.), **skipping host `verify`** so untouched files are never falsely reported as PASS, and automatically copying the manual trigger prompt to clipboard.
+
 ## `v0.9.2` (2026-12-26) - Headless `agy -p` Edit-Then-Verify Fix & Beginner Choice Gate
 - Fixed real-world Windows dogfooding bug in `agy-looper watch --exec agy`: headless `agy -p` auto-denies `"command"` tool permissions when skills tell it to run `pull-brief`/`verify`. Now `watch` runs `agy -p` in **edit-only mode** (no `--dangerously-skip-permissions`, no popup prompts) and immediately executes **`agy-looper verify` on the host** (keeping the 2-Strike Circuit Breaker, drift checks, and secret warnings intact!).
 - Added explicit **permission-denied fallback** in `watch --exec agy`: detects `required the "command" permission`, prints a plain-language explanation, and automatically copies the manual trigger prompt to clipboard.

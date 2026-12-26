@@ -1840,10 +1840,11 @@ class BridgeCLITests(unittest.TestCase):
             self.assertEqual(rc, 0)
             called_argv = mock_run.call_args.args[0]
             self.assertIn("do NOT run shell/terminal commands", called_argv[called_argv.index("-p") + 1])
+            self.assertIn("do NOT call MCP tools", called_argv[called_argv.index("-p") + 1])
             mock_verify.assert_called_once()
             self.assertIn("[VERIFY]", buf.getvalue())
 
-            # Permission auto-denied output triggers friendly guard & copies manual prompt
+            # Permission auto-denied output (command or mcp) triggers friendly guard, skips verify & copies manual prompt
             brief_path.write_text(
                 "# EXECUTION_BRIEF\n\n## Goal\nUpdate calc v2\n\n## Target Files\n- `calc.py`\n\n"
                 "## Verification Command\n```bash\necho verified-ok\n```\n",
@@ -1853,17 +1854,20 @@ class BridgeCLITests(unittest.TestCase):
                 args=["agy"],
                 returncode=0,
                 stdout="",
-                stderr='agy: no output produced - a tool required the "command" permission that headless mode cannot prompt for.',
+                stderr='agy: no output produced - a tool required the "mcp" permission that headless mode cannot prompt for.',
             )
             copied_msgs: list[str] = []
             with mock.patch.object(cli.shutil, "which", return_value="/usr/bin/agy"), \
                  mock.patch.object(cli.subprocess, "run", return_value=fake_deny), \
+                 mock.patch.object(cli, "cmd_verify") as mock_verify_deny, \
                  mock.patch.object(cli, "copy_to_clipboard", side_effect=lambda txt, **_: (copied_msgs.append(txt) or True, "mock")):
                 buf2 = io.StringIO()
                 with redirect_stdout(buf2):
                     rc2 = cli.main(["watch", "--target", str(t), "--exec", "agy", "--once", "--debounce", "0", "--interval", "0.05", "--no-bell"])
             self.assertEqual(rc2, 1)
             self.assertIn("[GUARD]", buf2.getvalue())
+            self.assertIn("`mcp`", buf2.getvalue())
+            mock_verify_deny.assert_not_called()
             self.assertTrue(copied_msgs and "Execute brief" in copied_msgs[-1])
 
 
