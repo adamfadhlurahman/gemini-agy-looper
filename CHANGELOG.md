@@ -2,6 +2,12 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.9.2` (2026-12-26) - Headless `agy -p` Edit-Then-Verify Fix & Beginner Choice Gate
+- Fixed real-world Windows dogfooding bug in `agy-looper watch --exec agy`: headless `agy -p` auto-denies `"command"` tool permissions when skills tell it to run `pull-brief`/`verify`. Now `watch` runs `agy -p` in **edit-only mode** (no `--dangerously-skip-permissions`, no popup prompts) and immediately executes **`agy-looper verify` on the host** (keeping the 2-Strike Circuit Breaker, drift checks, and secret warnings intact!).
+- Added explicit **permission-denied fallback** in `watch --exec agy`: detects `required the "command" permission`, prints a plain-language explanation, and automatically copies the manual trigger prompt to clipboard.
+- Rewrote the **Execution Mode Choice Gate** in `agy-architect/SKILL.md` in plain beginner language explaining how terminal `watch` works and proactively detailing **both** ways to run `agy-looper doctor` (zero-terminal via AGY chat or PowerShell copy-paste).
+- Added `test_watch_exec_agy_edit_only_then_host_verify_and_perm_hint_v092` (`64/64` unit tests passing; self-audit `CRITICAL=0 HIGH=0 MEDIUM=0`).
+
 ## `v0.9.1` (2026-12-26) - Watch CLI Startup Guard & Clear 3-Option Choice Gate
 - Added a **fail-fast startup check** in `agy-looper watch --exec agy|claude|codex`: if the requested CLI is missing from `PATH`, it exits `1` immediately (without switching `STATE.md` to `watch`) and guides users to either run notify-only `agy-looper watch` (no CLI needed) or install the official CLI first.
 - Added **`[INFO] Headless CLIs on PATH`** reporting to `agy-looper doctor` so agents and users immediately see whether `watch --exec` is available.

@@ -2799,8 +2799,16 @@ def cmd_watch(args: argparse.Namespace) -> int:
                     if copied:
                         print(f"- Copied trigger prompt to clipboard via {info}. Paste into AGY & press Enter.")
                 else:
+                    exec_prompt = prompt_msg
+                    if exec_mode == "agy" and not exec_cmd:
+                        exec_prompt = (
+                            f"{prompt_msg} (headless edit-only mode: read .bridge/exchange/{filename}, "
+                            ".bridge/exchange/STATE.md, and only the listed ## Target Files; apply the edits "
+                            "and update STATE.md; do NOT run shell/terminal commands because watch runs "
+                            "`agy-looper verify` immediately after you exit)."
+                        )
                     argv, use_shell = _build_watch_exec_argv(
-                        exec_mode, exec_cmd, prompt_msg,
+                        exec_mode, exec_cmd, exec_prompt,
                         model=model, effort=effort, timeout_sec=timeout_sec,
                     )
                     print(f"[EXEC] Running {executor_label} for `{prompt_msg}` (timeout={timeout_sec}s)...")
@@ -2809,22 +2817,67 @@ def cmd_watch(args: argparse.Namespace) -> int:
                             argv,
                             cwd=target,
                             shell=use_shell,
+                            capture_output=(exec_mode == "agy" and not exec_cmd),
+                            text=(exec_mode == "agy" and not exec_cmd),
+                            encoding="utf-8",
+                            errors="replace",
                             timeout=timeout_sec + 30,
                             check=False,
                         )
                         rc_exec = proc.returncode
+                        combined_out = ""
+                        if exec_mode == "agy" and not exec_cmd:
+                            out_txt = (proc.stdout or "").strip()
+                            err_txt = (proc.stderr or "").strip()
+                            if out_txt:
+                                print(out_txt)
+                            if err_txt:
+                                print(err_txt, file=sys.stderr)
+                            combined_out = f"{out_txt}\n{err_txt}".strip()
                     except subprocess.TimeoutExpired:
                         print(f"[STOP] Executor timed out after {timeout_sec + 30}s.")
                         return 124
                     except FileNotFoundError as exc:
                         print(f"[STOP] Executor CLI not found: {exc}. Switching safely to manual hint.")
                         return 1
+
+                    if exec_mode == "agy" and not exec_cmd and 'required the "command" permission' in combined_out.lower():
+                        copied, info = copy_to_clipboard(prompt_msg, use_osc52=bool(getattr(args, "osc52", False)))
+                        print(
+                            "\n[GUARD] Headless `agy -p` stopped because the brief tried to run a terminal command "
+                            "(headless mode cannot click Approve for security)."
+                        )
+                        print(f"- Copied `{prompt_msg}` to clipboard" + (f" via {info}." if copied else "."))
+                        print("- Open the interactive AGY chat, press Ctrl+V + Enter (or run notify-only `agy-looper watch`).")
+                        return 1
+
                     if rc_exec == 2:
                         print("[STOP] 2-Strike Circuit Breaker triggered (exit 2). Pausing watch so Gemini can diagnose ERROR_PACKET.md.")
                         return 2
                     if rc_exec != 0:
                         print(f"[WARN] Executor exited with code {rc_exec}. Pausing watch for review.")
                         return rc_exec
+
+                    if exec_mode == "agy" and not exec_cmd:
+                        print("[VERIFY] Running `agy-looper verify` on host...")
+                        verify_ns = argparse.Namespace(
+                            target=str(target),
+                            cmd=None,
+                            source="brief" if filename == "EXECUTION_BRIEF.md" else "fix",
+                            timeout=DEFAULT_CMD_TIMEOUT,
+                            max_chars=DEFAULT_MAX_ERROR_CHARS,
+                            no_redact=False,
+                            osc52=bool(getattr(args, "osc52", False)),
+                            reset=False,
+                            strict_branch=False,
+                        )
+                        rc_verify = cmd_verify(verify_ns)
+                        if rc_verify == 2:
+                            print("[STOP] 2-Strike Circuit Breaker triggered by host verify (exit 2). Pausing watch.")
+                            return 2
+                        if rc_verify != 0:
+                            print(f"[WARN] Host verify failed (exit {rc_verify}). Pausing watch so you can review or fix.")
+                            return rc_verify
 
                 window_runs += 1
                 watch_meta["runs_in_window"] = window_runs

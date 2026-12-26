@@ -1820,6 +1820,52 @@ class BridgeCLITests(unittest.TestCase):
                     self.assertEqual(cli.main(["doctor", "--target", str(t)]), 0)
                 self.assertIn("Headless CLIs on PATH: none detected", doc_buf.getvalue())
 
+    def test_watch_exec_agy_edit_only_then_host_verify_and_perm_hint_v092(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "cli-script"]), 0)
+            brief_path = t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md"
+            brief_path.write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nUpdate calc\n\n## Target Files\n- `calc.py`\n\n"
+                "## Verification Command\n```bash\necho verified-ok\n```\n",
+                encoding="utf-8",
+            )
+            fake_ok = subprocess.CompletedProcess(args=["agy"], returncode=0, stdout="Edited calc.py\n", stderr="")
+            with mock.patch.object(cli.shutil, "which", return_value="/usr/bin/agy"), \
+                 mock.patch.object(cli.subprocess, "run", return_value=fake_ok) as mock_run, \
+                 mock.patch.object(cli, "cmd_verify", return_value=0) as mock_verify:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main(["watch", "--target", str(t), "--exec", "agy", "--once", "--debounce", "0", "--interval", "0.05", "--no-bell"])
+            self.assertEqual(rc, 0)
+            called_argv = mock_run.call_args.args[0]
+            self.assertIn("do NOT run shell/terminal commands", called_argv[called_argv.index("-p") + 1])
+            mock_verify.assert_called_once()
+            self.assertIn("[VERIFY]", buf.getvalue())
+
+            # Permission auto-denied output triggers friendly guard & copies manual prompt
+            brief_path.write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nUpdate calc v2\n\n## Target Files\n- `calc.py`\n\n"
+                "## Verification Command\n```bash\necho verified-ok\n```\n",
+                encoding="utf-8",
+            )
+            fake_deny = subprocess.CompletedProcess(
+                args=["agy"],
+                returncode=0,
+                stdout="",
+                stderr='agy: no output produced - a tool required the "command" permission that headless mode cannot prompt for.',
+            )
+            copied_msgs: list[str] = []
+            with mock.patch.object(cli.shutil, "which", return_value="/usr/bin/agy"), \
+                 mock.patch.object(cli.subprocess, "run", return_value=fake_deny), \
+                 mock.patch.object(cli, "copy_to_clipboard", side_effect=lambda txt, **_: (copied_msgs.append(txt) or True, "mock")):
+                buf2 = io.StringIO()
+                with redirect_stdout(buf2):
+                    rc2 = cli.main(["watch", "--target", str(t), "--exec", "agy", "--once", "--debounce", "0", "--interval", "0.05", "--no-bell"])
+            self.assertEqual(rc2, 1)
+            self.assertIn("[GUARD]", buf2.getvalue())
+            self.assertTrue(copied_msgs and "Execute brief" in copied_msgs[-1])
+
 
 if __name__ == "__main__":
     unittest.main()
