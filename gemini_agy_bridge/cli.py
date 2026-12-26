@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .clipboard import copy_to_clipboard, detect_clipboard_tool, read_from_clipboard
@@ -75,7 +76,16 @@ HOOK_START = "# >>> agy-looper pre-commit >>>"
 HOOK_END = "# <<< agy-looper pre-commit <<<"
 _STATE_BRANCH_RE = re.compile(r"(?im)^branch:\s*([^\r\n]+)$")
 _STATE_LOOP_RE = re.compile(r"(?im)^loop:\s*#?(\d+)\s*$")
+_STATE_MODE_RE = re.compile(r"(?im)^mode:\s*(manual|watch)\s*$")
 _REAL_HEX_RE = re.compile(r"#[0-9A-Fa-f]{3,8}\b")
+
+_WATCH_SENSITIVE_RE = re.compile(
+    r"(?i)\b(?:auth(?:entication|orization)?|oauth|jwt|session|rls|row[- ]level security|"
+    r"payment|webhook|stripe|midtrans|xendit|migration|drop\s+table|truncate\s+table|"
+    r"migrate\s+reset|rm\s+-rf|git\s+push\s+--force|npm\s+install|pnpm\s+add|"
+    r"yarn\s+add|pip\s+install|cargo\s+add|service_role|sb_secret_)\b"
+)
+_CODE_FILE_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".rb", ".php", ".dart", ".swift", ".kt", ".vue", ".svelte"}
 
 INTERNAL_FILES = (
     "last_run.log",
@@ -503,11 +513,13 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     roadmap_created = False
     design_tokens_created = False
+    no_roadmap = bool(getattr(args, "no_roadmap", False))
+    brownfield, brownfield_reason = _detect_brownfield(target)
     profile = getattr(args, "profile", None)
     detected_profile = detect_project_profile(target)
     if profile == "auto":
         profile = detected_profile
-    if profile:
+    if profile and not no_roadmap:
         try:
             roadmap_text = render_roadmap(profile)
         except ValueError as exc:
@@ -519,7 +531,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             roadmap_created = True
         if _maybe_create_design_tokens(target, profile, force=args.force):
             design_tokens_created = True
-    elif not (exchange_dir / "ROADMAP.md").exists():
+    elif profile and no_roadmap:
+        if _maybe_create_design_tokens(target, profile, force=args.force):
+            design_tokens_created = True
+    elif not no_roadmap and not (exchange_dir / "ROADMAP.md").exists():
         print(
             f"- Detected project profile: {detected_profile} "
             "(run `agy-looper checklist --profile auto` to generate ROADMAP.md)."
@@ -588,6 +603,15 @@ def cmd_init(args: argparse.Namespace) -> int:
             "- Global `agy-looper` not on PATH; IDE agents can run `python .bridge/run.py` directly "
             "(or install globally via `pipx install .`)."
         )
+    if brownfield:
+        print(f"[INFO] Existing / brownfield project detected ({brownfield_reason}); zero app source files modified.")
+        print("  1. Safe start: use a branch (`git checkout -b chore/add-looper`) or verify `git status`.")
+        print("  2. Baseline: run `agy-looper audit` (do not blindly rewrite old code).")
+        print("  3. Context: run `agy-looper pack-context --skeleton` (or `--around <entry_file>`) so Gemini respects existing code.")
+    print(
+        "- Workflow mode: default is `manual` (safe copy/paste). "
+        "For semi-auto Folder Mode, run `agy-looper watch` (or `--exec agy`)."
+    )
     return 0
 
 
@@ -2531,6 +2555,284 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _detect_brownfield(target: Path) -> tuple[bool, str]:
+    """Detect whether target already contains an existing/released codebase."""
+    if _is_git_repo(target):
+        ok, head = _run_git(target, ["rev-parse", "--verify", "HEAD"])
+        if ok and head.strip():
+            return True, "existing Git commit history"
+    code_count = 0
+    for root, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and d != ".agents"]
+        for fname in files:
+            if Path(fname).suffix.lower() in _CODE_FILE_EXTS:
+                code_count += 1
+                if code_count >= 3:
+                    return True, f"{code_count}+ existing source files"
+    return False, ""
+
+
+def _set_state_mode(state_path: Path, mode: str) -> None:
+    """Persist Mode: manual|watch in STATE.md without clobbering other lines."""
+    if mode not in ("manual", "watch") or not state_path.is_file():
+        return
+    text = _read_text_smart(state_path)
+    if _STATE_MODE_RE.search(text):
+        updated = _STATE_MODE_RE.sub(f"Mode: {mode}", text, count=1)
+    elif _STATE_LOOP_RE.search(text):
+        updated = _STATE_LOOP_RE.sub(lambda m: f"{m.group(0).rstrip()}\nMode: {mode}", text, count=1)
+    else:
+        lines = text.splitlines()
+        if lines and lines[0].startswith("#"):
+            lines.insert(1, f"Mode: {mode}")
+        else:
+            lines.insert(0, f"Mode: {mode}")
+        updated = "\n".join(lines) + "\n"
+    state_path.write_text(updated, encoding="utf-8")
+
+
+def _detect_sensitive_contract(text: str) -> list[str]:
+    """Return deduplicated sensitive keywords found in a brief/blueprint."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for m in _WATCH_SENSITIVE_RE.finditer(text):
+        tok = m.group(0).lower()
+        if tok not in seen:
+            seen.add(tok)
+            found.append(tok)
+    return found[:5]
+
+
+def _build_watch_exec_argv(
+    exec_mode: str,
+    exec_cmd: str | None,
+    prompt: str,
+    *,
+    model: str | None,
+    effort: str | None,
+    timeout_sec: int,
+) -> tuple[list[str] | str, bool]:
+    """Build safe argv (or user-provided shell cmd) for watch auto-execution."""
+    if exec_cmd:
+        return f'{exec_cmd} "{prompt}"', True
+    if exec_mode == "agy":
+        argv = [
+            shutil.which("agy") or "agy",
+            "-p",
+            prompt,
+            "--mode",
+            "accept-edits",
+            "--sandbox",
+            "--print-timeout",
+            f"{max(30, int(timeout_sec))}s",
+        ]
+        if model:
+            argv.extend(["--model", model])
+        if effort:
+            argv.extend(["--effort", effort])
+        return argv, False
+    if exec_mode == "claude":
+        return [shutil.which("claude") or "claude", "-p", prompt], False
+    if exec_mode == "codex":
+        return [shutil.which("codex") or "codex", "exec", prompt], False
+    return [], False
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    """Safely watch .bridge/exchange/ for new briefs/fixes (notify-only or opt-in official CLI)."""
+    target = Path(args.target).resolve()
+    exchange_dir = _exchange_dir(target)
+    internal_dir = _internal_dir(target)
+    if not exchange_dir.is_dir():
+        print("Error: .bridge/exchange/ not found. Run `agy-looper init` first.", file=sys.stderr)
+        return 1
+
+    exec_mode = getattr(args, "exec", "none") or "none"
+    exec_cmd = getattr(args, "exec_cmd", None)
+    model = getattr(args, "model", None)
+    effort = getattr(args, "effort", None)
+    timeout_sec = max(30, int(getattr(args, "timeout", 180)))
+    max_runs = max(1, int(getattr(args, "max_runs", 3)))
+    interval_sec = max(0.05, float(getattr(args, "interval", 2.0)))
+    debounce_sec = max(0.0, float(getattr(args, "debounce", 3.0)))
+    allow_sensitive = bool(getattr(args, "allow_sensitive", False))
+    once = bool(getattr(args, "once", False))
+    no_bell = bool(getattr(args, "no_bell", False))
+
+    state_path = exchange_dir / "STATE.md"
+    watch_state_path = internal_dir / "watch.json"
+    _set_state_mode(state_path, "watch")
+
+    watch_meta = {
+        "mode": "watch",
+        "exec": exec_cmd or exec_mode,
+        "runs_in_window": 0,
+        "max_runs": max_runs,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _save_json(watch_state_path, watch_meta)
+
+    executor_label = (
+        f"custom ({exec_cmd})"
+        if exec_cmd
+        else (f"{exec_mode} CLI (sandbox)" if exec_mode != "none" else "notify + auto-pull + clipboard")
+    )
+    print(f"[WATCH] Watching {exchange_dir} | executor={executor_label} | max_runs={max_runs} | debounce={debounce_sec}s")
+    print("[WATCH] Press Ctrl+C anytime to stop. You can switch to manual mode at any pause.")
+
+    pending_hashes: dict[str, tuple[str, float]] = {}
+    window_runs = 0
+
+    def _ask_pause_choice(prompt_text: str) -> str:
+        if once or not sys.stdin or not sys.stdin.isatty():
+            print(f"[PAUSE] {prompt_text} (non-interactive session; stopping cleanly).")
+            return "q"
+        try:
+            ans = input(f"[PAUSE] {prompt_text} ").strip().lower()
+            return ans[:1] if ans else "q"
+        except (EOFError, KeyboardInterrupt):
+            return "q"
+
+    def _switch_to_manual() -> None:
+        _set_state_mode(state_path, "manual")
+        watch_meta["mode"] = "manual"
+        watch_meta["updated_at"] = datetime.now(timezone.utc).isoformat()
+        _save_json(watch_state_path, watch_meta)
+        print("[MODE] Switched STATE.md to `Mode: manual`. Continue safely with copy/paste.")
+
+    try:
+        while True:
+            sync_data = _load_json(internal_dir / "sync.json", {})
+            now = time.monotonic()
+            triggered = False
+
+            for filename, markers, label, pull_kind, exec_phrase in (
+                ("EXECUTION_BRIEF.md", BRIEF_MARKERS, "EXECUTION_BRIEF", "BRIEF", "Execute brief"),
+                ("FIX_BLUEPRINT.md", FIX_MARKERS, "FIX_BLUEPRINT", "FIX", "Apply fix"),
+            ):
+                fpath = exchange_dir / filename
+                if not fpath.is_file():
+                    pending_hashes.pop(filename, None)
+                    continue
+                raw_text = _read_text_smart(fpath).strip()
+                if not raw_text:
+                    continue
+                cur_hash = _sha256_text(raw_text)
+                if sync_data.get(filename) == cur_hash:
+                    pending_hashes.pop(filename, None)
+                    continue
+
+                prev_pending = pending_hashes.get(filename)
+                if prev_pending is None or prev_pending[0] != cur_hash:
+                    pending_hashes[filename] = (cur_hash, now)
+                    if debounce_sec > 0:
+                        continue
+                elif (now - prev_pending[1]) < debounce_sec:
+                    continue
+
+                pending_hashes.pop(filename, None)
+                triggered = True
+                if not no_bell:
+                    print("\a", end="", flush=True)
+
+                sensitive_hits = _detect_sensitive_contract(raw_text)
+                if (exec_mode != "none" or exec_cmd) and sensitive_hits and not allow_sensitive:
+                    print(
+                        f"\n[GUARD] {filename} touches sensitive area(s): {', '.join(sensitive_hits)}. "
+                        "Auto-execution paused for safety."
+                    )
+                    choice = _ask_pause_choice("[y] Run this once | [m] Switch to manual | [s] Skip & stay watch | [q] Quit:")
+                    if choice == "m":
+                        _switch_to_manual()
+                        return 0
+                    if choice == "s":
+                        _record_contract_hash(target, filename, raw_text)
+                        continue
+                    if choice != "y":
+                        return 0
+
+                pull_ns = argparse.Namespace(
+                    target=str(target),
+                    file=None,
+                    disk=True,
+                    raw=False,
+                    force=False,
+                )
+                rc_pull = _pull_to_bridge(pull_ns, filename, markers, label)
+                if rc_pull != 0:
+                    print(f"[WARN] Could not pull {filename} (exit {rc_pull}). Waiting for next update.")
+                    continue
+
+                cur_loop = _read_state_loop(state_path)
+                tag = _format_handoff_tag(cur_loop, "G->A", pull_kind)
+                prompt_msg = f"{tag} {exec_phrase}"
+
+                if exec_mode == "none" and not exec_cmd:
+                    copied, info = copy_to_clipboard(prompt_msg, use_osc52=bool(getattr(args, "osc52", False)))
+                    print(f"[READY] {filename} pulled & snapshotted -> `{prompt_msg}`")
+                    if copied:
+                        print(f"- Copied trigger prompt to clipboard via {info}. Paste into AGY & press Enter.")
+                else:
+                    argv, use_shell = _build_watch_exec_argv(
+                        exec_mode, exec_cmd, prompt_msg,
+                        model=model, effort=effort, timeout_sec=timeout_sec,
+                    )
+                    print(f"[EXEC] Running {executor_label} for `{prompt_msg}` (timeout={timeout_sec}s)...")
+                    try:
+                        proc = subprocess.run(  # agy-audit: ignore - user explicitly opted into watch --exec / --exec-cmd
+                            argv,
+                            cwd=target,
+                            shell=use_shell,
+                            timeout=timeout_sec + 30,
+                            check=False,
+                        )
+                        rc_exec = proc.returncode
+                    except subprocess.TimeoutExpired:
+                        print(f"[STOP] Executor timed out after {timeout_sec + 30}s.")
+                        return 124
+                    except FileNotFoundError as exc:
+                        print(f"[STOP] Executor CLI not found: {exc}. Switching safely to manual hint.")
+                        return 1
+                    if rc_exec == 2:
+                        print("[STOP] 2-Strike Circuit Breaker triggered (exit 2). Pausing watch so Gemini can diagnose ERROR_PACKET.md.")
+                        return 2
+                    if rc_exec != 0:
+                        print(f"[WARN] Executor exited with code {rc_exec}. Pausing watch for review.")
+                        return rc_exec
+
+                window_runs += 1
+                watch_meta["runs_in_window"] = window_runs
+                watch_meta["updated_at"] = datetime.now(timezone.utc).isoformat()
+                _save_json(watch_state_path, watch_meta)
+
+                if once:
+                    return 0
+                if window_runs >= max_runs:
+                    choice = _ask_pause_choice(
+                        f"Completed {window_runs}/{max_runs} watch runs. "
+                        f"[w] Stay in watch mode (+{max_runs} runs) | [m] Switch to manual mode | [q] Quit:"
+                    )
+                    if choice == "w":
+                        window_runs = 0
+                        watch_meta["runs_in_window"] = 0
+                        _save_json(watch_state_path, watch_meta)
+                        print(f"[WATCH] Continuing in watch mode (+{max_runs} runs).")
+                    elif choice == "m":
+                        _switch_to_manual()
+                        return 0
+                    else:
+                        return 0
+                break
+
+            if once and not triggered and not pending_hashes:
+                print("[WATCH] No new brief or fix blueprint detected.")
+                return 0
+            time.sleep(interval_sec)
+    except KeyboardInterrupt:
+        print("\n[WATCH] Stopped cleanly (Ctrl+C). Run `agy-looper watch` anytime to resume or stay manual.")
+        return 0
+
+
 def _current_git_branch(target: Path) -> str | None:
     """Return active Git branch name, or None if not Git / detached HEAD / no commits."""
     if not _is_git_repo(target):
@@ -3010,6 +3312,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("auto", *ROADMAP_PROFILES.keys()),
         help="Optional SDLC roadmap profile (or 'auto' to detect) for .bridge/exchange/ROADMAP.md.",
     )
+    p_init.add_argument(
+        "--no-roadmap",
+        action="store_true",
+        help="Skip creating ROADMAP.md (ideal when adopting looper mid-project or on an already-released app).",
+    )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing .bridge/ files.")
     p_init.set_defaults(func=cmd_init)
 
@@ -3247,6 +3554,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_hook.add_argument("--strict", action="store_true", help="Block MEDIUM findings too when installing.")
     p_hook.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_hook.set_defaults(func=cmd_hook)
+
+    p_watch = subparsers.add_parser(
+        "watch",
+        help="Watch .bridge/exchange/ for new briefs/fixes (notify + auto-pull, or opt-in official CLI).",
+    )
+    p_watch.add_argument("--target", default=".", help="Target repository directory (default: .)")
+    p_watch.add_argument(
+        "--exec",
+        choices=("none", "agy", "claude", "codex"),
+        default="none",
+        help="Optional sanctioned CLI executor (default: none = notify + auto-pull + clipboard).",
+    )
+    p_watch.add_argument("--exec-cmd", help="Optional custom CLI executor command.")
+    p_watch.add_argument("--model", help="Optional model name passed to `agy --model` (e.g. fast executor).")
+    p_watch.add_argument("--effort", help="Optional reasoning effort passed to `agy --effort`.")
+    p_watch.add_argument("--timeout", type=int, default=180, help="Executor timeout in seconds (default: 180).")
+    p_watch.add_argument(
+        "--max-runs",
+        type=int,
+        default=3,
+        help="Pause after N consecutive runs and ask to stay watch or switch manual (default: 3).",
+    )
+    p_watch.add_argument("--interval", type=float, default=2.0, help="Poll interval in seconds (default: 2.0).")
+    p_watch.add_argument("--debounce", type=float, default=3.0, help="Stability wait in seconds before firing (default: 3.0).")
+    p_watch.add_argument(
+        "--allow-sensitive",
+        action="store_true",
+        help="Do not pause on auth/RLS/payment/migration/dependency keywords (not recommended).",
+    )
+    p_watch.add_argument("--once", action="store_true", help="Process at most one change and exit.")
+    p_watch.add_argument("--no-bell", action="store_true", help="Disable terminal bell notification.")
+    p_watch.add_argument("--osc52", action="store_true", help="Force OSC 52 clipboard escape sequence.")
+    p_watch.set_defaults(func=cmd_watch)
 
     return parser
 

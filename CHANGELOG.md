@@ -2,6 +2,15 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.9.0` (2026-12-26) - Safe Watch Mode (`agy-looper watch`) & Brownfield Adoption
+- Added **`agy-looper watch`** (subcommand #17): 100% legal local SHA-256 + debounce watcher for `.bridge/exchange/` (zero UI scraping, zero API key required).
+  - Default `--exec none`: auto-pulls new `EXECUTION_BRIEF.md`/`FIX_BLUEPRINT.md` (with rollback snapshot & `Loop: #NN` bump), rings bell, and copies trigger prompt.
+  - Opt-in `--exec agy` (or `claude`/`codex`/`--exec-cmd`): invokes official sandboxed `agy -p` (`--mode accept-edits --sandbox --print-timeout`, **never** `--dangerously-skip-permissions`) with optional `--model`/`--effort` fast-executor lock.
+  - **Hard Safety Fuses**: pauses on sensitive keywords (`auth`, `rls`, `payment`, `webhook`, `migration`, `drop table`, `rm -rf`, `git push --force`, new installs), pauses on Strike 2 (`exit 2`), and pauses every **`--max-runs 3`** asking `[w]` stay watch (+3 runs) or `[m]` switch to `Mode: manual` in `STATE.md`.
+- Added **Manual vs Safe Watch Choice Gate** in `agy-architect/SKILL.md` (Mode 4) explicitly outlining pros/cons before starting any build, plus **Brownfield / Mid-Project / Already-Released Adoption** rules (`init --no-roadmap`, automatic existing-repo detection printing 3-step safe onboarding: clean branch, baseline `audit`, `--skeleton`/`--around`).
+- Updated `STATE.md` template with `Mode: manual` (still `17` lines `<= 40`), synced `agy-bridge/SKILL.md`, `docs/CLI.md`, `README.md`, `site/index.html`, and `site/app.js` (`17` commands, `6` modes).
+- Added 4 new `v0.9.0` unit tests and updated subcommand-count test (`62/62` unit tests passing; self-audit `CRITICAL=0 HIGH=0 MEDIUM=0`).
+
 ## `v0.8.0` (2026-12-26) - Universal Reliability Guards & Beginner Go-Live Gate
 - Added **`SEC-009` (Env-Var Drift)** in `security.py`: compares key names across `.env`, `.env.local`, and code (`process.env.*`, `import.meta.env.*`, `os.getenv`, `os.environ`) against `.env.example` (never prints secret values; ignores OS/terminal runtime vars like `NODE_ENV`, `PATH`, `SSH_TTY`, `TMUX`; skips duplicate warnings when `SEC-007` applies).
 - Added **`SEC-010` (Silent Failure Detector)** in `security.py`: flags empty `catch {}`, `.catch(() => {})`, and bare `except: pass` / `except Exception: pass` without comments (self-audit dogfooding caught and documented 3 best-effort cleanup handlers in `cli.py`!).

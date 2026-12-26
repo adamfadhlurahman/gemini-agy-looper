@@ -1401,7 +1401,7 @@ class BridgeCLITests(unittest.TestCase):
         self.assertIn("Schema Source", arch_text)
         self.assertIn("DESIGN_TOKENS.md", arch_text)
 
-    def test_cli_subcommand_count_is_16_and_help_works(self) -> None:
+    def test_cli_subcommand_count_is_17_and_help_works(self) -> None:
         parser = cli.build_parser()
         sub_actions = [a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict)]
         self.assertTrue(sub_actions)
@@ -1409,10 +1409,10 @@ class BridgeCLITests(unittest.TestCase):
         expected = {
             "init", "upgrade", "pack-context", "pack-error", "pack-state",
             "handoff", "pull-brief", "pull-fix", "verify", "rollback",
-            "stats", "skill", "checklist", "audit", "hook", "doctor",
+            "stats", "skill", "checklist", "audit", "hook", "doctor", "watch",
         }
         self.assertEqual(cmds, expected)
-        self.assertEqual(len(cmds), 16)
+        self.assertEqual(len(cmds), 17)
 
     def test_mandatory_next_prompt_handoff_rules_present_and_synced(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
@@ -1703,6 +1703,99 @@ class BridgeCLITests(unittest.TestCase):
                 err_md = (t / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
                 self.assertIn("## Quick Hint (Deterministic)", err_md)
                 self.assertIn("Port is already in use", err_md)
+
+    def test_watch_notify_only_pulls_and_copies_prompt_v090(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "cli-script"]), 0)
+            (t / "app.py").write_text("x = 1\n", encoding="utf-8")
+            brief_path = t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md"
+            brief_path.write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nUpdate x\n\n## Target Files\n- `app.py`\n\n"
+                "## Verification Command\n```bash\npython -c \"assert True\"\n```\n",
+                encoding="utf-8",
+            )
+            captured: list[str] = []
+            with mock.patch.object(cli, "copy_to_clipboard", side_effect=lambda txt, **_: (captured.append(txt) or True, "mock")):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main(["watch", "--target", str(t), "--once", "--debounce", "0", "--interval", "0.05", "--no-bell"])
+            self.assertEqual(rc, 0)
+            self.assertIn("[READY]", buf.getvalue())
+            self.assertTrue(captured and "Execute brief" in captured[-1])
+            self.assertIn("Mode: watch", (t / ".bridge" / "exchange" / "STATE.md").read_text(encoding="utf-8"))
+            self.assertTrue((t / ".bridge" / "internal" / "snapshots" / "latest" / "files" / "app.py").is_file())
+
+    def test_watch_exec_agy_argv_safe_and_sensitive_guard_v090(self) -> None:
+        argv, use_shell = cli._build_watch_exec_argv(
+            "agy", None, "[#02 G->A | BRIEF] Execute brief",
+            model="Gemini Helium", effort="low", timeout_sec=120,
+        )
+        self.assertFalse(use_shell)
+        self.assertIn("--sandbox", argv)
+        self.assertIn("--mode", argv)
+        self.assertIn("accept-edits", argv)
+        self.assertNotIn("--dangerously-skip-permissions", argv)
+        self.assertIn("--model", argv)
+        self.assertIn("Gemini Helium", argv)
+
+        hits = cli._detect_sensitive_contract("Enable Supabase RLS policies and Stripe webhook verification")
+        self.assertIn("rls", hits)
+        self.assertIn("webhook", hits)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "web-fullstack"]), 0)
+            (t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nAdd RLS auth policy\n\n## Target Files\n- `auth.py`\n\n"
+                "## Verification Command\n```bash\necho ok\n```\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(cli.subprocess, "run") as mock_run:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main(["watch", "--target", str(t), "--exec", "agy", "--once", "--debounce", "0", "--interval", "0.05", "--no-bell"])
+            self.assertEqual(rc, 0)
+            self.assertIn("[GUARD]", buf.getvalue())
+            mock_run.assert_not_called()
+
+    def test_watch_max_runs_pause_switch_to_manual_v090(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "cli-script"]), 0)
+            (t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nSimple edit\n\n## Target Files\n- `a.py`\n\n"
+                "## Verification Command\n```bash\necho ok\n```\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")), \
+                 mock.patch("sys.stdin.isatty", return_value=True), \
+                 mock.patch("builtins.input", return_value="m"):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main(["watch", "--target", str(t), "--max-runs", "1", "--debounce", "0", "--interval", "0.05", "--no-bell"])
+            self.assertEqual(rc, 0)
+            self.assertIn("Switched STATE.md to `Mode: manual`", buf.getvalue())
+            self.assertIn("Mode: manual", (t / ".bridge" / "exchange" / "STATE.md").read_text(encoding="utf-8"))
+
+    def test_init_brownfield_detection_and_no_roadmap_v090(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self._init_git(t)
+            (t / "src").mkdir()
+            orig_code = "def existing():\n    return 42\n"
+            (t / "src" / "app.py").write_text(orig_code, encoding="utf-8")
+            subprocess.run(["git", "add", "src/app.py"], cwd=t, check=True)
+            subprocess.run(["git", "commit", "-m", "init existing app"], cwd=t, check=True, stdout=subprocess.DEVNULL)
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["init", "--target", str(t), "--profile", "auto", "--no-roadmap"])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("Existing / brownfield project detected", out)
+            self.assertFalse((t / ".bridge" / "exchange" / "ROADMAP.md").exists())
+            self.assertEqual((t / "src" / "app.py").read_text(encoding="utf-8"), orig_code)
 
 
 if __name__ == "__main__":

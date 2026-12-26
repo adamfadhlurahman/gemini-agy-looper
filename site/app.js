@@ -576,6 +576,13 @@ const COMMANDS = [
     trigger: 'Ucapkan: "Pasang pre-commit hook"',
   },
   {
+    name: "watch",
+    cat: "bridge",
+    catLabel: "Eksekusi & Loop",
+    desc: "Pantau .bridge/exchange/ secara legal (SHA-256 + debounce). Default notify/auto-pull/copy; --exec agy jalankan agy -p sandboxed dengan rem --max-runs 3 (pilih stay watch atau geser manual).",
+    trigger: 'Ucapkan: "Nyalakan mode watch" / "Geser manual"',
+  },
+  {
     name: "upgrade",
     cat: "setup",
     catLabel: "Setup & Roadmap",
@@ -607,7 +614,7 @@ const COMMANDS = [
     name: "skill",
     cat: "setup",
     catLabel: "Setup & Roadmap",
-    desc: "Salin atau cetak instruksi agy-architect SKILL.md (5 mode: Plan, Debug, Formal Auditor, SDLC Builder, Handoff) ke clipboard untuk Gemini.",
+    desc: "Salin atau cetak instruksi agy-architect SKILL.md (6 mode: Discovery, Plan, Debug, Formal Auditor, SDLC Builder + Watch/Brownfield, Handoff) ke clipboard untuk Gemini.",
     trigger: 'Ucapkan: "Copy Gemini skill to clipboard"',
   },
   {

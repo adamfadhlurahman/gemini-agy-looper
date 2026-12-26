@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.8.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `58/58` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.9.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, brownfield-safe `init --no-roadmap`, `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `62/62` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -153,6 +153,12 @@ flowchart LR
 
 ## Complete Feature List
 
+### Safe Hybrid Watch Mode & Brownfield Adoption (`v0.9.0`)
+- **Manual vs Safe Watch Choice Gate (`agy-looper watch`)**: Choose freely before starting (and switch anytime mid-project):
+  - **Manual Copy-Paste (`Mode: manual`, default)**: Lowest quota risk, full human confirmation before every edit, works on Gemini Web/SSH/all IDEs.
+  - **Safe Watch Mode (`agy-looper watch`, Folder Mode)**: 100% legal local file watcher (SHA-256 + debounce, zero UI scraping or ToS risk). Default `--exec none` auto-pulls, snapshots, notifies & copies trigger prompt; opt-in `--exec agy` runs official sandboxed `agy -p` (**never** `--dangerously-skip-permissions`), pauses on sensitive auth/RLS/payment/dependency briefs & Strike 2, and pauses every **`--max-runs 3`** asking **`[w]` stay in watch (+3 runs)** or **`[m]` switch to manual**.
+- **Brownfield / Mid-Project / Already-Released Safety (`init --no-roadmap`)**: `init` automatically detects existing Git commits or source files, never modifies app code, recommends starting on a clean branch + baseline `audit` + `--skeleton`/`--around` context, and lets you skip Phase 0-7 `ROADMAP.md` clutter via `--no-roadmap`.
+
 ### Guided SDLC, Role Separation, Pre-Commit & Context Neighborhood (v0.3.0 – v0.6.0)
 - **Pre-Commit Security Hook (`audit --staged` & `hook`, v0.6.0)**: Non-destructive marker-bounded `.git/hooks/pre-commit` (`install` / `uninstall` / `status`, `--strict`) blocking secrets and high-severity flaws before commit while preserving existing user hooks.
 - **1-Hop Context Neighborhood (`pack-context --around` & `--changed`, v0.6.0)**: Pulls target files plus 1-hop forward imports and reverse callers as compact skeletons (accurate Python AST & JS/TS/Vue/Svelte with `@/` alias; best-effort Dart/PHP/Rust), or focuses strictly on modified Git files.
@@ -179,7 +185,7 @@ flowchart LR
 - **Pre-Edit Snapshots & Instant Undo (`rollback`)**: Captures target files + `STATE.md` inside `.bridge/internal/snapshots/latest/` before every brief/fix, restoring them in 1 command even without Git.
 - **Local ROI Metrics (`stats`) & KV-Cache Guard**: Tracks briefs, breakers, redacted secrets/PII, and estimated turns saved locally with zero telemetry; keeps `GEMINI.md` / `CLAUDE.md` static.
 
-### Security, Privacy & Dual-Transport (`16` Subcommands)
+### Security, Privacy & Dual-Transport (`17` Subcommands)
 - **Physical `.bridge/exchange/` Isolation**: Raw logs, snapshots, and JSON state stay isolated inside `.bridge/internal/`; attaching only `.bridge/exchange/` guarantees OS-level separation.
 - **Secret, Local Data & PII Defense-in-Depth**:
   - Hard-excludes `.env*`, `*.pem`, `*.key`, `*credentials*`, SSH keys, **and local data/DB files** (`*.csv`, `*.tsv`, `*.xlsx`, `*.xls`, `*.pdf`, `*.db`, `*.sqlite*`, `*.parquet`, `*.duckdb`, `*.dump`, `*.bak`).
