@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.9.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, brownfield-safe `init --no-roadmap`, `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `62/62` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.9.1):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, brownfield-safe `init --no-roadmap`, `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `63/63` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 

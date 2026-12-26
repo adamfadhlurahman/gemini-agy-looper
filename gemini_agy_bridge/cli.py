@@ -2552,6 +2552,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "(run `agy-looper audit` for details)"
     )
 
+    headless_clis = [name for name in ("agy", "claude", "codex") if shutil.which(name)]
+    if headless_clis:
+        print(
+            f"[INFO] Headless CLIs on PATH (for `watch --exec`): {', '.join(headless_clis)}"
+        )
+    else:
+        print(
+            "[INFO] Headless CLIs on PATH: none detected "
+            "(use notify-only `agy-looper watch` or manual mode; no CLI needed for either)."
+        )
+
     return 0
 
 
@@ -2658,6 +2669,21 @@ def cmd_watch(args: argparse.Namespace) -> int:
     allow_sensitive = bool(getattr(args, "allow_sensitive", False))
     once = bool(getattr(args, "once", False))
     no_bell = bool(getattr(args, "no_bell", False))
+
+    if exec_mode != "none" and not exec_cmd and shutil.which(exec_mode) is None:
+        install_hints = {
+            "agy": "Install Google Antigravity CLI (`agy`) and ensure it is on PATH.",
+            "claude": "Install official Claude Code CLI (`claude`) and ensure it is on PATH.",
+            "codex": "Install official Codex CLI (`codex`) and ensure it is on PATH.",
+        }
+        print(
+            f"Error: `{exec_mode}` CLI was not found on PATH, so `watch --exec {exec_mode}` cannot start.",
+            file=sys.stderr,
+        )
+        print("Two safe options:", file=sys.stderr)
+        print("  1. Use notify-only mode (NO CLI needed): `agy-looper watch` (auto-pull, snapshot, bell & clipboard copy).", file=sys.stderr)
+        print(f"  2. {install_hints.get(exec_mode, f'Install `{exec_mode}` CLI and verify it is on PATH.')}", file=sys.stderr)
+        return 1
 
     state_path = exchange_dir / "STATE.md"
     watch_state_path = internal_dir / "watch.json"

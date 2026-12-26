@@ -1751,7 +1751,8 @@ class BridgeCLITests(unittest.TestCase):
                 "## Verification Command\n```bash\necho ok\n```\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(cli.subprocess, "run") as mock_run:
+            with mock.patch.object(cli.shutil, "which", return_value="/usr/bin/agy"), \
+                 mock.patch.object(cli.subprocess, "run") as mock_run:
                 buf = io.StringIO()
                 with redirect_stdout(buf):
                     rc = cli.main(["watch", "--target", str(t), "--exec", "agy", "--once", "--debounce", "0", "--interval", "0.05", "--no-bell"])
@@ -1796,6 +1797,28 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn("Existing / brownfield project detected", out)
             self.assertFalse((t / ".bridge" / "exchange" / "ROADMAP.md").exists())
             self.assertEqual((t / "src" / "app.py").read_text(encoding="utf-8"), orig_code)
+
+    def test_watch_missing_cli_fails_fast_and_doctor_reports_clis_v091(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "cli-script"]), 0)
+            state_path = t / ".bridge" / "exchange" / "STATE.md"
+            self.assertIn("Mode: manual", state_path.read_text(encoding="utf-8"))
+
+            with mock.patch.object(cli.shutil, "which", return_value=None):
+                err_buf = io.StringIO()
+                with mock.patch("sys.stderr", err_buf):
+                    rc = cli.main(["watch", "--target", str(t), "--exec", "agy", "--once"])
+                self.assertEqual(rc, 1)
+                err_out = err_buf.getvalue()
+                self.assertIn("was not found on PATH", err_out)
+                self.assertIn("agy-looper watch", err_out)
+                self.assertIn("Mode: manual", state_path.read_text(encoding="utf-8"))
+
+                doc_buf = io.StringIO()
+                with redirect_stdout(doc_buf):
+                    self.assertEqual(cli.main(["doctor", "--target", str(t)]), 0)
+                self.assertIn("Headless CLIs on PATH: none detected", doc_buf.getvalue())
 
 
 if __name__ == "__main__":

@@ -2,6 +2,12 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.9.1` (2026-12-26) - Watch CLI Startup Guard & Clear 3-Option Choice Gate
+- Added a **fail-fast startup check** in `agy-looper watch --exec agy|claude|codex`: if the requested CLI is missing from `PATH`, it exits `1` immediately (without switching `STATE.md` to `watch`) and guides users to either run notify-only `agy-looper watch` (no CLI needed) or install the official CLI first.
+- Added **`[INFO] Headless CLIs on PATH`** reporting to `agy-looper doctor` so agents and users immediately see whether `watch --exec` is available.
+- Expanded the **Execution Mode Choice Gate** in `agy-architect/SKILL.md` (and `agy-bridge/SKILL.md`) into 3 explicit choices: **Manual Copy-Paste**, **Safe Watch Notify-Only (no CLI needed)**, and **Safe Watch Auto-Exec (requires `agy`/`claude`/`codex` CLI on `PATH`)**.
+- Added `test_watch_missing_cli_fails_fast_and_doctor_reports_clis_v091` (`63/63` unit tests passing; self-audit `CRITICAL=0 HIGH=0 MEDIUM=0`).
+
 ## `v0.9.0` (2026-12-26) - Safe Watch Mode (`agy-looper watch`) & Brownfield Adoption
 - Added **`agy-looper watch`** (subcommand #17): 100% legal local SHA-256 + debounce watcher for `.bridge/exchange/` (zero UI scraping, zero API key required).
   - Default `--exec none`: auto-pulls new `EXECUTION_BRIEF.md`/`FIX_BLUEPRINT.md` (with rollback snapshot & `Loop: #NN` bump), rings bell, and copies trigger prompt.
