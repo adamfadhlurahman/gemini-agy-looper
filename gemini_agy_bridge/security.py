@@ -65,6 +65,34 @@ _ENV_EXAMPLE_NAMES = {".env.example", ".env.sample", ".env.template", ".env.dist
 _CODE_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".php", ".rb"}
 _CONFIG_EXTS = {".py", ".ts", ".js", ".tsx", ".jsx", ".json", ".toml", ".yaml", ".yml"}
 _SEC001_EXTS = _CONFIG_EXTS | {".vue", ".svelte"}
+_SEC009_CODE_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte"}
+_SEC010_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte"}
+_SEC011_EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".html", ".dart", ".swift", ".kt"}
+
+_IGNORED_RUNTIME_ENV_KEYS = {
+    "NODE_ENV", "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+    "TEMP", "TMP", "PWD", "SHELL", "TERM", "LANG", "LC_ALL", "TZ", "CI",
+    "PORT", "HOST", "VERCEL", "VERCEL_ENV", "VERCEL_URL", "NEXT_RUNTIME",
+    "DEV", "PROD", "MODE", "SSR", "BASE_URL", "PUBLIC_URL", "COMSPEC",
+    "SYSTEMROOT", "PATHEXT", "WINDIR", "USERNAME", "USER", "LOGNAME",
+    "HOSTNAME", "COLORTERM", "NO_COLOR", "FORCE_COLOR",
+    "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "TMUX", "DISPLAY", "WAYLAND_DISPLAY",
+    "PYTHONDONTWRITEBYTECODE", "PYTHONUTF8", "PYTHONUNBUFFERED",
+}
+
+_ENV_KEY_DEF_RE = re.compile(r"^[ \t]*(?:export\s+)?([A-Z][A-Z0-9_]{2,})\s*=")
+_ENV_REF_JS_RE = re.compile(r"\b(?:process\.env|import\.meta\.env)\.([A-Z][A-Z0-9_]{2,})\b")
+_ENV_REF_PY_RE = re.compile(r"""\bos\.(?:getenv|environ\.get|environ)\s*[\(\[]\s*['"]([A-Z][A-Z0-9_]{2,})['"]""")
+
+_JS_EMPTY_CATCH_LINE_RE = re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}")
+_JS_EMPTY_DOT_CATCH_RE = re.compile(r"\.catch\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{\s*\}\s*\)")
+_PY_EXCEPT_INLINE_PASS_RE = re.compile(r"^\s*except\b[^:#\r\n]*:\s*pass\s*$")
+_PY_EXCEPT_HEADER_RE = re.compile(r"^\s*except\b[^:#\r\n]*:\s*$")
+
+_LOCALHOST_URL_RE = re.compile(r"""['"`]https?://(?:localhost|127\.0\.0\.1)(?::\d+)?(?:/[^'"`\s]*)?['"`]""")
+_DEV_CONFIG_RE = re.compile(
+    r"(?:^|/)(?:vite|next|nuxt|playwright|vitest|jest|cypress|webpack|rollup|astro|svelte|tailwind|postcss)\.config\."
+)
 
 _SQL_CREATE_TABLE_RE = re.compile(
     r"(?i)\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_.\"`]+)"
@@ -626,6 +654,205 @@ def _scan_sec007(target: Path, findings: list[Finding]) -> None:
         )
 
 
+def _is_test_or_doc_rel(rel: str) -> bool:
+    low = rel.replace("\\", "/").lower()
+    parts = low.split("/")
+    name = parts[-1]
+    if any(p in {"tests", "test", "__tests__", "docs", "doc", "examples", "fixtures", "mocks"} for p in parts[:-1]):
+        return True
+    if any(name.endswith(s) for s in (".test.js", ".test.ts", ".test.tsx", ".test.jsx", ".spec.js", ".spec.ts", ".spec.tsx", ".spec.jsx", ".md")):
+        return True
+    if name.startswith("test_") and name.endswith(".py"):
+        return True
+    return False
+
+
+def _scan_sec009(
+    target: Path,
+    scanned_texts: list[tuple[Path, str, str]],
+    findings: list[Finding],
+) -> None:
+    """Detect env-var drift between .env / code references and .env.example (key names only)."""
+    example_keys: set[str] = set()
+    has_example = False
+    for name in _ENV_EXAMPLE_NAMES:
+        p = target / name
+        if p.is_file():
+            has_example = True
+            txt = _read_text_if_safe(p) or ""
+            for line in txt.splitlines():
+                m = _ENV_KEY_DEF_RE.match(line)
+                if m:
+                    example_keys.add(m.group(1))
+
+    local_keys: set[str] = set()
+    for name in (".env", ".env.local"):
+        p = target / name
+        if p.is_file():
+            txt = _read_text_if_safe(p) or ""
+            for line in txt.splitlines():
+                m = _ENV_KEY_DEF_RE.match(line)
+                if m and m.group(1) not in _IGNORED_RUNTIME_ENV_KEYS:
+                    local_keys.add(m.group(1))
+
+    code_refs: dict[str, str] = {}
+    for full, rel, text in scanned_texts:
+        if full.suffix.lower() not in _SEC009_CODE_EXTS or _is_test_or_doc_rel(rel):
+            continue
+        if rel.endswith("gemini_agy_bridge/security.py"):
+            continue
+        for line in text.splitlines():
+            if _has_inline_ignore(line):
+                continue
+            for regex in (_ENV_REF_JS_RE, _ENV_REF_PY_RE):
+                for m in regex.finditer(line):
+                    key = m.group(1)
+                    if key not in _IGNORED_RUNTIME_ENV_KEYS and key not in code_refs:
+                        code_refs[key] = rel
+
+    missing_from_example: list[tuple[str, str]] = []
+    for key in sorted(local_keys | set(code_refs.keys())):
+        if key not in example_keys:
+            src = code_refs.get(key, ".env")
+            missing_from_example.append((key, src))
+
+    if not missing_from_example:
+        return
+
+    if not has_example:
+        code_missing = sorted(k for k in code_refs if k not in example_keys)
+        if not code_missing:
+            return
+        sample = ", ".join(code_missing[:5])
+        extra = f" (+{len(code_missing) - 5} more)" if len(code_missing) > 5 else ""
+        findings.append(
+            Finding(
+                "SEC-009",
+                "MEDIUM",
+                ".env.example",
+                0,
+                f"Code references env var(s) without `.env.example`: {sample}{extra}. Add them before deploy.",
+                "",
+            )
+        )
+        return
+
+    for key, src in missing_from_example[:8]:
+        findings.append(
+            Finding(
+                "SEC-009",
+                "MEDIUM",
+                src,
+                0,
+                f"Env var `{key}` is used locally or in code but missing from `.env.example` (deploy drift risk).",
+                "",
+            )
+        )
+
+
+def _scan_sec010(full: Path, rel: str, text: str, findings: list[Finding]) -> None:
+    """Detect silently swallowed errors (empty catch / bare except: pass without explanation)."""
+    ext = full.suffix.lower()
+    if ext not in _SEC010_EXTS or _is_test_or_doc_rel(rel):
+        return
+    if rel.endswith("gemini_agy_bridge/security.py"):
+        return
+
+    lines = text.splitlines()
+    for idx, raw_line in enumerate(lines):
+        if _has_inline_ignore(raw_line):
+            continue
+        stripped = raw_line.strip()
+        if stripped.startswith(("#", "//", "/*", "*")):
+            continue
+        if ext == ".py":
+            if _PY_EXCEPT_INLINE_PASS_RE.match(raw_line):
+                findings.append(
+                    Finding(
+                        "SEC-010",
+                        "MEDIUM",
+                        rel,
+                        idx + 1,
+                        "Silent failure (`except: pass`) hides runtime errors; log or handle explicitly (or add `# agy-audit: ignore` with reason).",
+                        _safe_snippet(raw_line),
+                    )
+                )
+            elif _PY_EXCEPT_HEADER_RE.match(raw_line):
+                next_idx = idx + 1
+                while next_idx < len(lines) and not lines[next_idx].strip():
+                    next_idx += 1
+                if next_idx < len(lines) and lines[next_idx].strip() == "pass":
+                    findings.append(
+                        Finding(
+                            "SEC-010",
+                            "MEDIUM",
+                            rel,
+                            idx + 1,
+                            "Silent failure (`except` followed by bare `pass`) hides runtime errors; log or explain why.",
+                            _safe_snippet(raw_line),
+                        )
+                    )
+        else:
+            if _JS_EMPTY_CATCH_LINE_RE.search(raw_line) or _JS_EMPTY_DOT_CATCH_RE.search(raw_line):
+                findings.append(
+                    Finding(
+                        "SEC-010",
+                        "MEDIUM",
+                        rel,
+                        idx + 1,
+                        "Silent failure (empty `catch`) hides runtime errors; log or surface an error state (or comment why ignored).",
+                        _safe_snippet(raw_line),
+                    )
+                )
+            elif re.search(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*$", raw_line):
+                next_idx = idx + 1
+                while next_idx < len(lines) and not lines[next_idx].strip():
+                    next_idx += 1
+                if next_idx < len(lines) and lines[next_idx].strip() == "}":
+                    findings.append(
+                        Finding(
+                            "SEC-010",
+                            "MEDIUM",
+                            rel,
+                            idx + 1,
+                            "Silent failure (empty `catch` block) hides runtime errors; log or surface an error state.",
+                            _safe_snippet(raw_line),
+                        )
+                    )
+
+
+def _scan_sec011(full: Path, rel: str, text: str, findings: list[Finding]) -> None:
+    """Detect hardcoded localhost/127.0.0.1 URLs inside production source files."""
+    ext = full.suffix.lower()
+    if ext not in _SEC011_EXTS or _is_test_or_doc_rel(rel):
+        return
+    low_rel = rel.replace("\\", "/").lower()
+    if _DEV_CONFIG_RE.search(low_rel) or low_rel.endswith("gemini_agy_bridge/security.py"):
+        return
+    if any(low_rel.endswith(s) for s in (".env", ".env.example", ".env.local", ".env.sample")):
+        return
+    for idx, raw_line in enumerate(text.splitlines(), start=1):
+        if _has_inline_ignore(raw_line):
+            continue
+        stripped = raw_line.strip()
+        if stripped.startswith(("#", "//", "/*", "*", "<!--")):
+            continue
+        # Ignore safe env-var fallback lines like `process.env.API_URL || "http://localhost:3000"`
+        if any(tok in raw_line for tok in ("process.env.", "import.meta.env.", "os.getenv", "os.environ")):
+            continue
+        if _LOCALHOST_URL_RE.search(raw_line):
+            findings.append(
+                Finding(
+                    "SEC-011",
+                    "MEDIUM",
+                    rel,
+                    idx,
+                    "Hardcoded `localhost`/`127.0.0.1` URL may break in production; move to an env var (or add ignore comment if dev-only).",
+                    _safe_snippet(raw_line),
+                )
+            )
+
+
 def _scan_sec008(target: Path, findings: list[Finding]) -> None:
     if not (target / ".git").exists():
         return
@@ -786,6 +1013,8 @@ def audit_project(
         _scan_sec008(resolved, findings)
     if _want("SEC-003"):
         _scan_sec003(sql_texts, supabase_detected, findings)
+    if not staged_only and _want("SEC-009"):
+        _scan_sec009(resolved, scanned_texts, findings)
 
     for full, rel, text in scanned_texts:
         if _want("SEC-001"):
@@ -796,6 +1025,10 @@ def audit_project(
             _scan_sec005(full, rel, text, findings)
         if _want("SEC-006"):
             _scan_sec006(full, rel, text, findings)
+        if _want("SEC-010"):
+            _scan_sec010(full, rel, text, findings)
+        if _want("SEC-011"):
+            _scan_sec011(full, rel, text, findings)
 
     findings.sort(key=lambda f: (SEVERITY_RANK.get(f.severity, 9), f.rule_id, f.path, f.line))
     total = len(findings)

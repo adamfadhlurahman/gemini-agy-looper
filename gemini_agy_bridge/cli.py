@@ -905,6 +905,30 @@ def _collect_git_error_context(target: Path, log_tail: str) -> tuple[str, str, s
     return diff_stat, diff_body, "\n\n".join(snippets), referenced
 
 
+_COMMON_ERROR_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\bEADDRINUSE\b|address already in use"), "Port is already in use by another running process; stop the old dev server or pick another port."),
+    (re.compile(r"(?i)\b(?:ModuleNotFoundError|ERR_MODULE_NOT_FOUND|Cannot find module)\b"), "Missing package or wrong import path; check relative path spelling or install the dependency in the active environment."),
+    (re.compile(r"(?i)\bCORS\b|Access-Control-Allow-Origin"), "Backend CORS policy blocked the frontend origin; add the exact frontend URL to the server allowlist."),
+    (re.compile(r"(?i)\b(?:401|Unauthorized|Invalid API key|Authentication required)\b"), "Auth token or API key is missing, expired, or misnamed in env vars."),
+    (re.compile(r"(?i)\b(?:row-level security|RLS policy|403 Forbidden|permission denied)\b"), "Database RLS policy or permission check blocked this request; verify auth session and policy rules."),
+    (re.compile(r"(?i)Hydration failed|did not match\. Server:|hydrating"), "SSR/client HTML mismatch; avoid rendering non-deterministic values (Date.now, Math.random, window) during initial render."),
+    (re.compile(r"(?i)\bECONNREFUSED\b|connection refused"), "Target server or database is not running (or host/port env var is wrong)."),
+    (re.compile(r"(?i)\b(?:SyntaxError|Unexpected token)\b"), "Code syntax typo (missing bracket, comma, quote, or invalid ESM/CJS syntax) near the reported line."),
+    (re.compile(r"(?i)Cannot read propert(?:y|ies) of (?:undefined|null)|'NoneType' object has no attribute"), "Missing null/undefined check before accessing a nested field; handle loading/empty states."),
+    (re.compile(r"(?i)\b(?:JSONDecodeError|Unexpected end of JSON|Unexpected token < in JSON)\b"), "Response was HTML or empty instead of JSON; check API route URL, status code, or server error logs."),
+    (re.compile(r"(?i)\b(?:ENOENT|FileNotFoundError)\b"), "Referenced file/directory does not exist at that path or command ran from the wrong working directory."),
+    (re.compile(r"(?i)\b(?:PermissionError|EACCES)\b"), "Insufficient OS file permissions or file is locked by another running process."),
+)
+
+
+def _diagnose_common_error(log_tail: str) -> str:
+    """Return a concise 1-line deterministic hint for common beginner failures, or ''."""
+    for pattern, hint in _COMMON_ERROR_HINTS:
+        if pattern.search(log_tail):
+            return hint
+    return ""
+
+
 def _format_error_packet(
     cmd_label: str,
     log_tail: str,
@@ -916,6 +940,8 @@ def _format_error_packet(
     referenced_body: str = "",
 ) -> str:
     """Build ERROR_PACKET.md strictly capped at max_chars."""
+    quick_hint = _diagnose_common_error(log_tail)
+    hint_section = f"## Quick Hint (Deterministic)\n- {quick_hint}\n\n" if quick_hint else ""
 
     def render(
         cur_log: str,
@@ -934,6 +960,7 @@ def _format_error_packet(
         return (
             "# ERROR_PACKET\n\n"
             f"## Failed Command\n`{cmd_label}`\n\n"
+            f"{hint_section}"
             "## Last 60 Lines of Output\n"
             f"```text\n{cur_log}\n```\n\n"
             "## Git Status & Diff Stat\n"
@@ -1020,7 +1047,7 @@ def _load_json(path: Path, default: dict) -> dict:
             merged = dict(default)
             merged.update(loaded)
             return merged
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # agy-audit: ignore - fall back to default state JSON
         pass
     return dict(default)
 
@@ -1029,7 +1056,7 @@ def _save_json(path: Path, payload: dict) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    except OSError:
+    except OSError:  # agy-audit: ignore - best-effort telemetry/metrics persistence
         pass
 
 
@@ -2104,6 +2131,27 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     print(
                         f"[WARN] Modified file(s) outside ## Target Files: {', '.join(drift[:6])}"
                     )
+        if planned_targets:
+            seed_paths = [
+                (target / p)
+                for p in sorted(planned_targets)
+                if (target / p).is_file()
+            ]
+            if seed_paths:
+                _, rev_deps = resolve_neighborhood(target, seed_paths, max_neighbors=8)
+                outside_callers: list[str] = []
+                for dep in rev_deps:
+                    try:
+                        rel_dep = dep.resolve().relative_to(target.resolve()).as_posix()
+                    except ValueError:
+                        continue
+                    if rel_dep not in planned_targets:
+                        outside_callers.append(rel_dep)
+                if outside_callers:
+                    print(
+                        f"[WARN] 1-hop caller(s) import modified target(s): {', '.join(outside_callers[:5])} "
+                        "(check for regressions)."
+                    )
         state_path = exchange_dir / "STATE.md"
         if state_path.is_file():
             # Only fill Branch if unset; never overwrite a mismatched branch silently.
@@ -2139,9 +2187,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     log_tail = _tail_lines(combined, MAX_LOG_LINES) or "(no output)"
     status_tag = f"timed out after {timeout_sec}s" if timed_out else f"exit {exit_code}"
+    quick_hint = _diagnose_common_error(log_tail)
 
     if new_count < 2:
         print(f"[FAIL] Strike {new_count}/2: `{cmd}` ({status_tag}). Log saved to {log_path}.")
+        if quick_hint:
+            print(f"Hint: {quick_hint}")
         if log_tail:
             print(_tail_lines(log_tail, 15))
         print("Retry once; a second consecutive failure will trigger the 2-Strike Circuit Breaker.")
@@ -2159,6 +2210,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     _record_metrics(target, breakers_triggered=1)
     err_tag = _format_handoff_tag(_read_state_loop(exchange_dir / "STATE.md"), "A->G", "ERR")
     print(f"[STOP] 2-STRIKE CIRCUIT BREAKER TRIGGERED ({new_count}/2 consecutive failures on `{cmd}`).")
+    if quick_hint:
+        print(f"- Quick Hint: {quick_hint}")
     print(
         f"- Wrote {out_path} ({len(packet)} chars, ~{_estimate_tokens(packet)} tokens), "
         f"redacted {redactions} secret(s). | Handoff tag: {err_tag}"
@@ -2739,7 +2792,7 @@ def cmd_hook(args: argparse.Namespace) -> int:
         try:
             mode = hook_path.stat().st_mode
             hook_path.chmod(mode | 0o111)
-        except OSError:
+        except OSError:  # agy-audit: ignore - chmod is best-effort on non-POSIX filesystems
             pass
     print(f"{action_label} agy-looper pre-commit hook at {hook_path} (strict={strict}).")
     return 0
@@ -2822,16 +2875,85 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
     return 0
 
 
+def _evaluate_release_readiness(target: Path, result) -> dict[str, object]:
+    """Compute a plain-language GREEN/YELLOW/RED Go-Live Readiness Scorecard."""
+    counts = result.counts()
+    is_git = _is_git_repo(target)
+    hook_path = target / ".git" / "hooks" / "pre-commit"
+    hook_installed = (
+        hook_path.is_file()
+        and HOOK_START in hook_path.read_text(encoding="utf-8", errors="replace")
+    )
+
+    unchecked_critical_phases: list[str] = []
+    roadmap_path = _exchange_dir(target) / "ROADMAP.md"
+    if roadmap_path.is_file():
+        rm_text = _read_text_smart(roadmap_path)
+        current_phase = ""
+        phase_unchecked: dict[str, int] = {}
+        for line in rm_text.splitlines():
+            hm = re.match(r"^##\s+Phase\s+([35])\b.*", line.strip(), re.IGNORECASE)
+            if hm:
+                current_phase = f"Phase {hm.group(1)}"
+                phase_unchecked.setdefault(current_phase, 0)
+                continue
+            if line.strip().startswith("## "):
+                current_phase = ""
+                continue
+            if current_phase and re.match(r"^\s*-\s+\[\s\]\s+", line):
+                phase_unchecked[current_phase] += 1
+        for ph, n_open in phase_unchecked.items():
+            if n_open > 0:
+                unchecked_critical_phases.append(f"{ph} ({n_open} unchecked)")
+
+    checks: list[dict[str, str]] = []
+    checks.append({
+        "name": "Security & Hygiene (SEC-001..SEC-011)",
+        "status": "FAIL" if (counts["CRITICAL"] > 0 or counts["HIGH"] > 0) else ("WARN" if counts["MEDIUM"] > 0 else "PASS"),
+        "detail": f"CRITICAL={counts['CRITICAL']} HIGH={counts['HIGH']} MEDIUM={counts['MEDIUM']}",
+    })
+    checks.append({
+        "name": "Git Repository",
+        "status": "PASS" if is_git else "WARN",
+        "detail": "initialized" if is_git else "not initialized (run `git init`)",
+    })
+    checks.append({
+        "name": "Pre-Commit Guard Hook",
+        "status": "PASS" if hook_installed else "WARN",
+        "detail": "installed" if hook_installed else "missing (run `agy-looper hook install`)",
+    })
+    if roadmap_path.is_file():
+        checks.append({
+            "name": "Roadmap Security & QA Phases",
+            "status": "WARN" if unchecked_critical_phases else "PASS",
+            "detail": ", ".join(unchecked_critical_phases) if unchecked_critical_phases else "Phase 3 & Phase 5 complete",
+        })
+
+    if counts["CRITICAL"] > 0 or counts["HIGH"] > 0:
+        status = "RED"
+        verdict = "FIX BEFORE DEPLOY"
+    elif any(c["status"] == "WARN" for c in checks):
+        status = "YELLOW"
+        verdict = "REVIEW BEFORE DEPLOY"
+    else:
+        status = "GREEN"
+        verdict = "READY TO DEPLOY"
+
+    return {"release_status": status, "verdict": verdict, "checks": checks}
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
-    """Run deterministic stdlib security & hygiene audit (SEC-001..SEC-008)."""
+    """Run deterministic stdlib security & hygiene audit (SEC-001..SEC-011)."""
     target = Path(args.target).resolve()
     staged_only = bool(getattr(args, "staged", False))
+    release_mode = bool(getattr(args, "release", False))
     result = audit_project(
         target,
         max_findings=max(1, int(args.max_findings)),
         staged_only=staged_only,
     )
-    strict = bool(getattr(args, "strict", False))
+    strict = bool(getattr(args, "strict", False)) or release_mode
+    readiness = _evaluate_release_readiness(target, result) if release_mode else None
 
     if getattr(args, "write", False):
         exchange_dir = _exchange_dir(target)
@@ -2854,9 +2976,16 @@ def cmd_audit(args: argparse.Namespace) -> int:
         print(f"Wrote redacted audit summary to {packet_path}{suffix}", file=stream)
 
     if getattr(args, "json", False):
-        print(json.dumps(format_audit_json(result), indent=2))
+        payload = format_audit_json(result)
+        if readiness is not None:
+            payload["release"] = readiness
+        print(json.dumps(payload, indent=2))
     else:
         print(format_audit_text(result))
+        if readiness is not None:
+            print(f"\nGo-Live Readiness: [{readiness['release_status']}] {readiness['verdict']}")
+            for chk in readiness["checks"]:
+                print(f"- [{chk['status']}] {chk['name']}: {chk['detail']}")
 
     return result.exit_code(strict=strict)
 
@@ -3078,7 +3207,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_aud = subparsers.add_parser(
         "audit",
-        help="Run zero-dependency static security & hygiene checks (SEC-001..SEC-008).",
+        help="Run zero-dependency static security & hygiene checks (SEC-001..SEC-011).",
     )
     p_aud.add_argument("--target", default=".", help="Target repository directory (default: .)")
     p_aud.add_argument("--json", action="store_true", help="Output redacted findings as JSON.")
@@ -3086,6 +3215,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--staged",
         action="store_true",
         help="Scan only Git staged files (ACMR) for fast pre-commit enforcement.",
+    )
+    p_aud.add_argument(
+        "--release",
+        action="store_true",
+        help="Print GREEN/YELLOW/RED Go-Live Readiness Scorecard (implies --strict).",
     )
     p_aud.add_argument(
         "--strict",

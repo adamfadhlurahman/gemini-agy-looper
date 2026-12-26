@@ -1590,6 +1590,120 @@ class BridgeCLITests(unittest.TestCase):
         self.assertNotIn("—", arch)
         self.assertNotIn("—", bridge)
 
+    def test_audit_sec009_env_drift_and_no_secret_leak_v080(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / ".env.example").write_text("DATABASE_URL=\n", encoding="utf-8")
+            (t / ".env").write_text("DATABASE_URL=pg://local\nMISSING_API_KEY=super-secret-val-999\n", encoding="utf-8")
+            (t / "src").mkdir()
+            (t / "src" / "app.ts").write_text(
+                "const a = process.env.STRIPE_SECRET_KEY;\nconst m = process.env.NODE_ENV;\n",
+                encoding="utf-8",
+            )
+            (t / "tests").mkdir()
+            (t / "tests" / "mock.test.ts").write_text("process.env.ONLY_TEST_KEY;\n", encoding="utf-8")
+            res = security.audit_project(t, only_rules={"SEC-009"})
+            msgs = "\n".join(f.message for f in res.findings)
+            self.assertIn("MISSING_API_KEY", msgs)
+            self.assertIn("STRIPE_SECRET_KEY", msgs)
+            self.assertNotIn("NODE_ENV", msgs)
+            self.assertNotIn("ONLY_TEST_KEY", msgs)
+            self.assertNotIn("super-secret-val-999", security.format_audit_text(res))
+
+    def test_audit_sec010_silent_failure_and_ignore_comments_v080(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "app.py").write_text(
+                "def bad():\n    try:\n        return 1\n    except Exception:\n        pass\n"
+                "def ok():\n    try:\n        return 1\n    except ValueError:  # agy-audit: ignore\n        pass\n",
+                encoding="utf-8",
+            )
+            (t / "app.js").write_text(
+                "try { a(); } catch (e) {}\n"
+                "fetch('/x').catch(() => {});\n"
+                "try { b(); } catch (e) { console.error(e); }\n",
+                encoding="utf-8",
+            )
+            res = security.audit_project(t, only_rules={"SEC-010"})
+            self.assertEqual(len(res.findings), 3)
+            self.assertTrue(all(f.severity == "MEDIUM" for f in res.findings))
+
+    def test_audit_sec011_hardcoded_localhost_and_safe_fallbacks_v080(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "src").mkdir()
+            (t / "src" / "client.ts").write_text(
+                'fetch("http://localhost:3000/api/items");\n'
+                'const safe = process.env.API_URL || "http://localhost:3000";\n',
+                encoding="utf-8",
+            )
+            (t / "vite.config.ts").write_text('export default { server: { origin: "http://localhost:5173" } };\n', encoding="utf-8")
+            (t / "tests").mkdir()
+            (t / "tests" / "api.test.ts").write_text('fetch("http://127.0.0.1:8000/ping");\n', encoding="utf-8")
+            res = security.audit_project(t, only_rules={"SEC-011"})
+            self.assertEqual(len(res.findings), 1)
+            self.assertEqual(res.findings[0].path, "src/client.ts")
+
+    def test_audit_release_scorecard_hints_and_caller_warning_v080(self) -> None:
+        self.assertIn("Port is already in use", cli._diagnose_common_error("Error: listen EADDRINUSE: address already in use :::3000"))
+        self.assertIn("CORS", cli._diagnose_common_error("blocked by CORS policy: No 'Access-Control-Allow-Origin'"))
+        self.assertIn("RLS", cli._diagnose_common_error("new row violates row-level security policy"))
+        self.assertEqual(cli._diagnose_common_error("all good ok"), "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self._init_git(t)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "cli-script"]), 0)
+            (t / ".env.example").write_text("APP_MODE=\n", encoding="utf-8")
+            (t / "helper.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+            (t / "caller.py").write_text("from helper import greet\n\ndef run():\n    return greet()\n", encoding="utf-8")
+            (t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nUpdate helper\n\n"
+                "## Target Files\n- `helper.py`\n\n"
+                "## Verification Command\n```bash\npython -c \"import helper; assert helper.greet() == 'hi'\"\n```\n",
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["verify", "--target", str(t)])
+            self.assertEqual(rc, 0)
+            self.assertIn("caller.py", buf.getvalue())
+            self.assertIn("1-hop caller", buf.getvalue())
+
+            # audit --release --json emits YELLOW before hook is installed, GREEN after hook + clean repo
+            out_y = io.StringIO()
+            with redirect_stdout(out_y):
+                rc_y = cli.main(["audit", "--target", str(t), "--release", "--json"])
+            self.assertEqual(rc_y, 0)
+            data_y = json.loads(out_y.getvalue())
+            self.assertEqual(data_y["release"]["release_status"], "YELLOW")
+
+            self.assertEqual(cli.main(["hook", "install", "--target", str(t)]), 0)
+            roadmap_p = t / ".bridge" / "exchange" / "ROADMAP.md"
+            if roadmap_p.exists():
+                roadmap_p.write_text(roadmap_p.read_text(encoding="utf-8").replace("- [ ]", "- [x]"), encoding="utf-8")
+            out_g = io.StringIO()
+            with redirect_stdout(out_g):
+                rc_g = cli.main(["audit", "--target", str(t), "--release", "--json"])
+            self.assertEqual(rc_g, 0)
+            data_g = json.loads(out_g.getvalue())
+            self.assertEqual(data_g["release"]["release_status"], "GREEN")
+
+            # ERROR_PACKET includes deterministic Quick Hint when a known failure occurs
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                log_f = t / "fail.log"
+                log_f.write_text("Error: listen EADDRINUSE: address already in use :::3000\n", encoding="utf-8")
+                self.assertEqual(cli.main(["pack-error", "--target", str(t), "--log", str(log_f)]), 0)
+                err_md = (t / ".bridge" / "exchange" / "ERROR_PACKET.md").read_text(encoding="utf-8")
+                self.assertIn("## Quick Hint (Deterministic)", err_md)
+                self.assertIn("Port is already in use", err_md)
+
 
 if __name__ == "__main__":
     unittest.main()

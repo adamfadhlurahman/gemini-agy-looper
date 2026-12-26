@@ -18,8 +18,9 @@
 
 ## Constraints
 - List hard limits (e.g., stdlib-only, max line/token limits, backwards compatibility).
+- For forms/writes/APIs, include a double-submit guard (disable while submitting + backend uniqueness/idempotency where needed).
 
 ## Verification Command
 ```bash
-# Exact command that must pass 100% before finishing
+# Exact command covering happy path + at least 1-2 negative/edge cases (invalid input, unauthorized, duplicate submit)
 ```

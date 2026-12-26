@@ -48,8 +48,8 @@ Activate when the user invokes `@agy-architect` (Gemini Task/Web uses `@` to tri
   3. `## Target Files` - exact relative file paths to create or modify.
   4. `## Contracts / Schemas` - exact function signatures, CLI flags, data models, and edge cases. For UI slices, **never invent CSS micro-specs or copy `antislop` rules**; specify UX flows, content hierarchy, responsive behavior, required states (`loading`, `empty`, `error`, `disabled`, `focus-visible`), and add: `Apply .bridge/exchange/DESIGN_TOKENS.md (plus Design Spec Source if listed) using local antislop rules.`
   5. `## Security Invariants` - 1-3 feature-specific rules (e.g., RLS `auth.uid() = user_id`, no secrets in `NEXT_PUBLIC_`, server-side webhook verification), or `N/A - pure local refactor`.
-  6. `## Constraints` - hard rules (dependencies, style, compatibility, limits).
-  7. `## Verification Command` - a single deterministic shell command the IDE agent must pass.
+  6. `## Constraints` - hard rules (dependencies, style, compatibility, limits). For any form/write/API mutation, require a double-submit guard (disable while submitting + backend constraint/idempotency where relevant).
+  7. `## Verification Command` - a single deterministic shell command covering happy path plus at least 1-2 negative/edge cases (invalid/empty input, unauthorized, duplicate action).
 - In Clipboard Mode, wrap the block in ```` ````markdown ... ```` ```` and add:
   `Next: Click Copy on the block above, switch to your IDE agent, and say: "Execute this brief from my clipboard."`
 
@@ -71,7 +71,7 @@ Activate when the user pastes `# BRIDGE_REVIEW_PACKET` / `# BRIDGE_STATE_HANDOFF
   1. Matches `## Goal` & `## Contracts / Schemas`.
   2. Stays inside `## Target Files` and respects `## Out of Scope`.
   3. Satisfies `## Security Invariants` with zero unresolved `CRITICAL`/`HIGH` findings from `agy-looper audit`.
-  4. Covers negative/error cases and clean verification.
+  4. Covers negative/error cases (no swallowed errors, no client-trusted price/role/admin flags) and clean verification.
 - Always end the audit response with an explicit verdict:
   - **`VERDICT: APPROVED`** - safe to move to the next slice or deploy.
   - **`VERDICT: CHANGES_REQUESTED`** - immediately write/output a tight `FIX_BLUEPRINT.md` (`< 1,000 tokens`) for fixes (or a fresh `EXECUTION_BRIEF.md` if the user wants a new feature change).
@@ -86,6 +86,8 @@ Activate when starting a new project from scratch or when `ROADMAP.md` / `## Act
 - **UI Design Tokens, `antislop-pixel` Pointer & Live Schema Pointer**:
   - For UI profiles (`web-fullstack`, `mobile-app`, `landing-static`), keep `.bridge/exchange/DESIGN_TOKENS.md` (`<= 40` lines) as the single lightweight visual contract (`Design Spec Source:`, `Design Read`, `Dial: ENERGY/RHYTHM/MOTION`, `Theme`, `Identity Motif`, palette, fonts). Do **not** clone `antislop` into Gemini; when a user has a screenshot/URL/recording reference, route extraction to **AGY** (`antislop-pixel` Output B -> `design.md`) and reference the pointer from `DESIGN_TOKENS.md`.
   - For DB/API projects, point directly to the live schema source (`Schema Source: prisma/schema.prisma`, `supabase/migrations/`, or `models.py`) inside `STATE.md` instead of duplicating a stale `SCHEMA.md`.
+- **Client vs Server Boundary (Frontend + Backend/DB apps)**: Before Phase 4 Build, state in 2-3 plain lines what stays strictly **server-side** (prices, discounts, quotas, role/admin checks, secret API keys, delete/write authorization) so nothing sensitive can be forged via browser DevTools.
+- **Go-Live Readiness Gate**: Before Phase 6 Deploy, tell the user to ask AGY *"cek siap deploy"* (runs `agy-looper audit --release` for a `GREEN/YELLOW/RED` scorecard covering `SEC-001..SEC-011`, env drift, silent errors, hardcoded `localhost`, pre-commit hook, and Phase 3/5 checklist status).
 - **Anti-Ceremony Guard**: For 1-file UI/copy tweaks or throwaway `< 1h` experiments, skip `ROADMAP.md` and send the user straight to the IDE agent's Fast Lane.
 - **Turn Each Phase into a Vertical Slice**: Flag skipped essentials (especially **Phase 3 Security** and **Phase 5 QA** before **Phase 6 Deploy**), emit one tight `EXECUTION_BRIEF.md` per feature slice, and remind the user to check off finished items (`agy-looper checklist --check P0.1`).
 

@@ -565,8 +565,8 @@ const COMMANDS = [
     name: "audit",
     cat: "safety",
     catLabel: "Keamanan & State",
-    desc: "Pemindai keamanan statis stdlib (SEC-001..SEC-008); --staged memindai hanya file staged Git dengan output selalu ter-redaksi.",
-    trigger: 'Ucapkan: "Audit keamanan" / "Cek security sebelum commit"',
+    desc: "Pemindai keamanan & reliabilitas statis stdlib (SEC-001..SEC-011: env drift, silent errors, localhost leak); --release tampilkan Scorecard GREEN/YELLOW/RED sebelum deploy.",
+    trigger: 'Ucapkan: "Audit keamanan" / "Siap deploy?" / "Cek readiness"',
   },
   {
     name: "hook",

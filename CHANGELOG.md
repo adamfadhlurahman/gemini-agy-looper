@@ -2,6 +2,15 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.8.0` (2026-12-26) - Universal Reliability Guards & Beginner Go-Live Gate
+- Added **`SEC-009` (Env-Var Drift)** in `security.py`: compares key names across `.env`, `.env.local`, and code (`process.env.*`, `import.meta.env.*`, `os.getenv`, `os.environ`) against `.env.example` (never prints secret values; ignores OS/terminal runtime vars like `NODE_ENV`, `PATH`, `SSH_TTY`, `TMUX`; skips duplicate warnings when `SEC-007` applies).
+- Added **`SEC-010` (Silent Failure Detector)** in `security.py`: flags empty `catch {}`, `.catch(() => {})`, and bare `except: pass` / `except Exception: pass` without comments (self-audit dogfooding caught and documented 3 best-effort cleanup handlers in `cli.py`!).
+- Added **`SEC-011` (Hardcoded `localhost`/`127.0.0.1` Leak Check)** in `security.py`: catches dev URLs left in production source files while skipping tests, docs, dev configs (`vite.config.*`, `next.config.*`), and env-var fallbacks (`process.env.API_URL || "http://localhost:3000"`).
+- Added **`agy-looper audit --release`** (plain-language **`GREEN` / `YELLOW` / `RED`** Go-Live Readiness Scorecard, JSON-supported, checking `SEC-001`–`SEC-011`, Git init, pre-commit hook status, and `ROADMAP.md` Phase 3/5 completion).
+- Added **1-Hop Caller Regression Warning** in `verify` (reusing `skeleton.resolve_neighborhood()` on modified `## Target Files`) and **deterministic plain-language error hints** (`_diagnose_common_error()`) for 12 common failures (`EADDRINUSE`, `CORS`, `RLS`, `401`, `Hydration failed`, `ModuleNotFoundError`, `ECONNREFUSED`, etc.) inside `verify` and `ERROR_PACKET.md`.
+- Updated `EXECUTION_BRIEF.md`, `agy-architect/SKILL.md`, `agy-bridge/SKILL.md`, and `roadmap.py` (`P3.3` adds `idempotency/atomic updates`) with double-submit mutation safety, negative/edge-case verification rules, and the **Client vs Server Boundary** check.
+- Added 4 comprehensive test suites (`58/58` unit tests passing; self-audit `CRITICAL=0 HIGH=0 MEDIUM=0`).
+
 ## `v0.7.1` (2026-12-26) - Seamless 1-Phrase Session Handoff (Zero Bounce to AGY)
 - Upgraded **Mode 5 (`HANDOFF_LATEST.md`)** in `gemini-skill/agy-architect/SKILL.md` (and bundled `gemini_agy_bridge/assets/gemini/SKILL.md`): in Folder Mode, Gemini Task can now write `.bridge/exchange/HANDOFF_LATEST.md` **directly** when you say *"Save handoff"* / *"mau new chat"* (still strictly read-only on source code!) with `Locked Session Notes`, `Dead Ends / Already Tried`, `Non-Goals`, and `Next Step`. In a New Chat, attach `.bridge/exchange/` and just say *"Resume"*.
 - Added a subtle **proactive long-chat cue** in Mode 5 (~15-20 turns or after major `APPROVED` milestones) reminding users they can type `Save handoff` before context degrades.

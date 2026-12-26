@@ -232,7 +232,7 @@ def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
         p3_items = (
             ("P3.1", "Enable DB RLS on all user tables (`auth.uid() = user_id`, no `USING (true)` on private data, test with 2 accounts) & private storage buckets"),
             ("P3.2", "Keep `service_role`/`sb_secret_` and private keys out of `NEXT_PUBLIC_`/`VITE_`/`PUBLIC_` client env vars"),
-            ("P3.3", "Verify payments, pricing, and webhook signatures strictly server-side; enforce anti-IDOR & server validation"),
+            ("P3.3", "Verify payments, pricing, and webhook signatures strictly server-side with idempotency/atomic updates; enforce anti-IDOR & server validation"),
             ("P3.4", "Set security headers (CSP, HSTS, X-Frame-Options, nosniff), rate limiting on auth, and disable DEBUG in prod"),
             ("P3.5", "Verify new packages (anti-slopsquatting) and pass `agy-looper audit` (0 CRITICAL/HIGH) before deploy"),
         )
