@@ -1684,8 +1684,45 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         git_log = "(not a git repository)"
 
     note = (getattr(args, "note", None) or "").strip()
-    next_step = (getattr(args, "next", None) or "").strip() or "Review STATE.md and continue the next unchecked item or brief."
-    note_section = f"\n## Locked Session Notes\n- {note}\n" if note else ""
+    next_arg = (getattr(args, "next", None) or "").strip()
+    fresh = bool(getattr(args, "fresh", False))
+
+    # Preserve Gemini-authored or prior session notes unless --fresh is passed
+    prev_locked = ""
+    prev_dead_ends = ""
+    prev_non_goals = ""
+    prev_next = ""
+    preserved_any = False
+    if not fresh and handoff_path.exists():
+        prev_text = _read_text_smart(handoff_path)
+        prev_locked = _extract_markdown_section(prev_text, "Locked Session Notes")
+        prev_dead_ends = _extract_markdown_section(prev_text, "Dead Ends / Already Tried")
+        prev_non_goals = _extract_markdown_section(prev_text, "Non-Goals")
+        prev_next_raw = _extract_markdown_section(prev_text, "5. Next Step") or _extract_markdown_section(prev_text, "Next Step")
+        if prev_next_raw:
+            prev_next = re.sub(r"^\s*-\s*", "", prev_next_raw.splitlines()[0]).strip()
+
+    extra_sections: list[str] = []
+    if note:
+        extra_sections.append(f"\n## Locked Session Notes\n- {note}\n")
+    elif prev_locked:
+        extra_sections.append(f"\n## Locked Session Notes\n{prev_locked}\n")
+        preserved_any = True
+    if prev_dead_ends:
+        extra_sections.append(f"\n## Dead Ends / Already Tried\n{prev_dead_ends}\n")
+        preserved_any = True
+    if prev_non_goals:
+        extra_sections.append(f"\n## Non-Goals\n{prev_non_goals}\n")
+        preserved_any = True
+    note_section = "".join(extra_sections)
+
+    if next_arg:
+        next_step = next_arg
+    elif prev_next and "Review STATE.md and continue" not in prev_next:
+        next_step = prev_next
+        preserved_any = True
+    else:
+        next_step = "Review STATE.md and continue the next unchecked item or brief."
 
     branch_line = f"- **Branch:** `{current_branch}`\n" if current_branch else ""
     ho_tag = _format_handoff_tag(_bump_state_loop(state_path), "A->G", "HO")
@@ -1721,6 +1758,8 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     handoff_path.write_text(summary, encoding="utf-8")
     _record_metrics(target, secrets_redacted=redactions)
 
+    if preserved_any:
+        print("Preserved existing session notes from HANDOFF_LATEST.md (use --fresh to clear).")
     print(
         f"Wrote {handoff_path} ({len(summary)} chars, ~{_estimate_tokens(summary)} tokens), "
         f"redacted {redactions} potential secret(s). | Handoff tag: {ho_tag}"
@@ -2932,6 +2971,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ho.add_argument("--resume", action="store_true", help="Load existing HANDOFF_LATEST.md to continue in a new chat.")
     p_ho.add_argument("--note", help="Optional locked decision/constraint note to persist for the new chat.")
     p_ho.add_argument("--next", help="Optional immediate next-step instruction for the new chat.")
+    p_ho.add_argument("--fresh", action="store_true", help="Clear carried-over Locked Session Notes, Dead Ends, and Non-Goals.")
     p_ho.add_argument(
         "--max-chars",
         type=int,

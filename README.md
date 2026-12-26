@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.7.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `53/53` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.7.1):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff --fresh`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `54/54` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -115,7 +115,7 @@ Once tests pass, AGY proactively offers two clear options:
   > *"Prepare review for Gemini"* *(Indonesian `"siapkan review untuk Gemini"` also works)*
   AGY runs `pack-state --review`, saving `.bridge/exchange/REVIEW_PACKET.md` and copying it to your clipboard.
 - **Mark roadmap progress:** Say *"Mark P0.1 done"* (runs `agy-looper checklist --check P0.1`), keeping the next phase ready without bloating context.
-- **Long session reset:** Say *"Pack state for handoff"* before opening a fresh chat so the next session resumes cleanly with zero re-scanning.
+- **Long session reset (1-Phrase Seamless Handoff, v0.7.1):** In Gemini Task Folder Mode, just say *"Save handoff"* right inside the long chat (zero bounce to AGY!). Gemini writes `.bridge/exchange/HANDOFF_LATEST.md` (`Locked Session Notes`, `Dead Ends / Already Tried`, `Non-Goals`, `Next Step`), then open a New Chat, attach `.bridge/exchange/`, and say *"Resume"*. AGY's `agy-looper handoff` preserves those sections automatically while merging fresh `STATE.md`/git/strikes (pass `--fresh` only to clear old notes).
 
 ---
 
@@ -161,7 +161,7 @@ flowchart LR
 - **Built-in Security Hygiene Scanner (`audit`, v0.5.0)**: Zero-dependency static scanner (`SEC-001`–`SEC-008`) catching client-exposed secret env vars, tracked `.env` files, Supabase-aware missing RLS / `USING (true)` policies, hardcoded secrets, dangerous execution/XSS/SQLi patterns, `DEBUG = True` / wildcard CORS + credentials, missing Git/`.env.example`, and new dependency diffs (anti-slopsquatting). Fast hygiene check (not a replacement for Semgrep/CodeQL/Trivy).
 - **Strict Role Separation & Formal Auditor (v0.5.0)**: Gemini Task/Web stays read-only on source code (ideator, adaptive infra Decision Gate, and formal auditor emitting `VERDICT: APPROVED` / `CHANGES_REQUESTED`); IDE agents remain the sole code executors with Fast-Lane Security Exclusion, Anti-Slopsquatting, and Destructive Prod Guardrails.
 - **Auto-Detected Profiles (`--profile auto`, v0.5.0)**: Detects the closest roadmap profile from project files on `init` or `checklist`.
-- **Session Handoff & Resume (`handoff` / `--resume`, v0.4.0)**: Writes a compact, secret/PII-redacted `.bridge/exchange/HANDOFF_LATEST.md` checkpoint reusing `STATE.md` as the single source of truth before starting a fresh chat.
+- **1-Phrase Seamless Session Handoff & Resume (`handoff`, v0.7.1)**: No `/compact` in Gemini Task? Just say *"Save handoff"* in Gemini Task (writes `HANDOFF_LATEST.md` directly in Folder Mode with `Locked Session Notes`, `Dead Ends / Already Tried`, `Non-Goals`, and `Next Step`), then open a New Chat and say *"Resume"*. `agy-looper handoff` automatically preserves those chat notes when refreshing `STATE.md`, strikes, and git snapshot (secret/PII-redacted; `--fresh` clears old notes).
 - **6 Adaptive Profiles (`checklist`)**: Tailored phase-by-phase checklists for `web-fullstack`, `api-backend`, `cli-script`, `mobile-app`, `data-ai`, and `landing-static` (lean mode omits DB/auth bloat).
 - **8 Professional Phases**: Discovery & Scope -> Architecture & Contracts -> Prep & Environment Hygiene -> Security & Privacy Baseline -> Vertical-Slice Build -> QA, Edge Cases & UX Polish -> Deployment & Operability -> Launch, Docs & Handover.
 - **Progressive Disclosure Token Guard**: `checklist --active` and `pack-context` expose **only the first incomplete phase** (`<= 600` chars), never dumping full checklists into every turn.

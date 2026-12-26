@@ -2,6 +2,12 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.7.1` (2026-12-26) - Seamless 1-Phrase Session Handoff (Zero Bounce to AGY)
+- Upgraded **Mode 5 (`HANDOFF_LATEST.md`)** in `gemini-skill/agy-architect/SKILL.md` (and bundled `gemini_agy_bridge/assets/gemini/SKILL.md`): in Folder Mode, Gemini Task can now write `.bridge/exchange/HANDOFF_LATEST.md` **directly** when you say *"Save handoff"* / *"mau new chat"* (still strictly read-only on source code!) with `Locked Session Notes`, `Dead Ends / Already Tried`, `Non-Goals`, and `Next Step`. In a New Chat, attach `.bridge/exchange/` and just say *"Resume"*.
+- Added a subtle **proactive long-chat cue** in Mode 5 (~15-20 turns or after major `APPROVED` milestones) reminding users they can type `Save handoff` before context degrades.
+- Upgraded `agy-looper handoff` in `cli.py` to **automatically preserve** Gemini-authored `Locked Session Notes`, `Dead Ends / Already Tried`, `Non-Goals`, and `Next Step` (all still passed through `redact_secrets()`) while merging fresh `STATE.md`, active `ROADMAP.md` phase, strike count, and git snapshot; added `--fresh` to clear carried-over notes explicitly.
+- Updated `docs/CLI.md`, `README.md`, `site/index.html`, and `site/app.js`, and added `test_handoff_preserves_gemini_notes_and_fresh_clears_v071` (`54/54` unit tests).
+
 ## `v0.7.0` (2026-12-26) - Mode 0 Discovery Sparring & Zero-Duplication `antislop-pixel` Design Bridge
 - Added **Mode 0: Product Discovery & Sparring** to `gemini-skill/agy-architect/SKILL.md` (and bundled `gemini_agy_bridge/assets/gemini/SKILL.md`) with an explicit Anti-Premature-Spec Gate: stay divergent (2-3 directions with trade-offs, blind spots, non-goals, max 1-2 decisive questions/turn) until the user explicitly locks scope (*"kunci"* / *"lanjut ke brief"*), then emit a crisp 5-8 line **Product Lock** before entering Mode 4/Mode 1.
 - Upgraded **`DESIGN_TOKENS.md`** (still `<= 40` lines) with `Design Spec Source:` (pointer to measured `antislop-pixel` Output B `design.md`), `Design Read`, `Dial: ENERGY/RHYTHM/MOTION`, `Theme`, and `Identity Motif` so Gemini stays visually aligned **without** cloning `antislop` into Gemini Task.

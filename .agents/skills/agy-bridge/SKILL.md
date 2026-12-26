@@ -38,7 +38,7 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - **UI reference / design spec** ("ekstrak desain", "extract design", "clone style", "buat `design.md` dari screenshot/URL"):
   When the user drops a visual reference (screenshot, live URL, or screen recording) for an app build, extract **`design.md`** locally using `antislop-pixel` Output B (do **not** clone full HTML Output A into existing apps), then populate `Design Spec Source:`, `Design Read:`, `Dial:`, `Theme:`, and core hex/fonts in `.bridge/exchange/DESIGN_TOKENS.md` (`<= 40` lines). Never ask the user to clone `antislop` into Gemini.
 - **Session handoff, rollback & stats** ("save handoff", "mau new chat", "undo last brief", "rollback", "bridge stats"):
-  Run `agy-looper handoff` (or `--resume`) for clean fresh-chat resets via `.bridge/exchange/HANDOFF_LATEST.md`, `agy-looper rollback` to restore pre-brief files from `.bridge/internal/snapshots/latest/`, or `agy-looper stats` to show saved quota turns.
+  Run `agy-looper handoff` (merges fresh `STATE.md`, strikes & git snapshot while automatically preserving Gemini's `Locked Session Notes`, `Dead Ends / Already Tried`, and `Non-Goals` in `.bridge/exchange/HANDOFF_LATEST.md`; pass `--fresh` only to clear old notes) or `--resume`, `agy-looper rollback` to restore pre-brief files from `.bridge/internal/snapshots/latest/`, or `agy-looper stats` to show saved quota turns.
 
 ## 3. Mandatory 2-Strike Circuit Breaker (Both Lanes)
 - When running `agy-looper verify` on `EXECUTION_BRIEF.md` or `FIX_BLUEPRINT.md`, Strike 2 automatically writes `.bridge/exchange/ERROR_PACKET.md`, redacts secrets/PII/OS paths, copies to clipboard, and exits with code `2`.

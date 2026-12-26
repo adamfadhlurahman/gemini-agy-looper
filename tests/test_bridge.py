@@ -1547,6 +1547,49 @@ class BridgeCLITests(unittest.TestCase):
         self.assertNotIn("—", arch)
         self.assertNotIn("—", bridge)
 
+    def test_handoff_preserves_gemini_notes_and_fresh_clears_v071(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(target), "--profile", "cli-script"]), 0)
+            ho = target / ".bridge" / "exchange" / "HANDOFF_LATEST.md"
+            ho.write_text(
+                "# Session Handoff\n\n"
+                "## Locked Session Notes\n- Use SQLite WAL mode for local CLI cache\n\n"
+                "## Dead Ends / Already Tried\n- Async pool hit lock errors; tried key sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456\n\n"
+                "## Non-Goals\n- No cloud sync in v1\n\n"
+                "## Next Step\n- Implement WAL retry wrapper\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    self.assertEqual(cli.main(["handoff", "--target", str(target)]), 0)
+                self.assertIn("Preserved existing session notes", buf.getvalue())
+                merged = ho.read_text(encoding="utf-8")
+                self.assertIn("Use SQLite WAL mode", merged)
+                self.assertIn("Async pool hit lock errors", merged)
+                self.assertIn("No cloud sync in v1", merged)
+                self.assertIn("Implement WAL retry wrapper", merged)
+                self.assertIn("Consecutive strikes: 0/2", merged)
+                self.assertNotIn("sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456", merged)
+
+                # --fresh clears carried-over Gemini session sections
+                self.assertEqual(cli.main(["handoff", "--target", str(target), "--fresh"]), 0)
+                cleared = ho.read_text(encoding="utf-8")
+                self.assertNotIn("Use SQLite WAL mode", cleared)
+                self.assertNotIn("Async pool hit lock errors", cleared)
+                self.assertNotIn("No cloud sync in v1", cleared)
+                self.assertNotIn("Implement WAL retry wrapper", cleared)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        arch = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        bridge = (repo_root / ".agents/skills/agy-bridge/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Dead Ends / Already Tried", arch)
+        self.assertIn("`HANDOFF_LATEST.md`", arch)
+        self.assertIn("--fresh", bridge)
+        self.assertNotIn("—", arch)
+        self.assertNotIn("—", bridge)
+
 
 if __name__ == "__main__":
     unittest.main()

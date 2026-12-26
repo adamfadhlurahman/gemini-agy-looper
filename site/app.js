@@ -558,8 +558,8 @@ const COMMANDS = [
     name: "handoff",
     cat: "safety",
     catLabel: "Keamanan & State",
-    desc: "Simpan atau lanjutkan checkpoint sesi ter-redaksi (.bridge/exchange/HANDOFF_LATEST.md) tepat sebelum membuka chat baru.",
-    trigger: 'Ucapkan: "Save handoff" / "Resume dari HANDOFF_LATEST.md"',
+    desc: "Simpan/lanjutkan HANDOFF_LATEST.md ter-redaksi dalam 1 kalimat (otomatis mempertahankan keputusan terkunci, dead ends & non-goals dari Gemini Task; --fresh untuk reset).",
+    trigger: 'Ucapkan di Gemini Task atau AGY: "Save handoff" / "Resume"',
   },
   {
     name: "audit",
