@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gemini-agy-looper"
-version = "0.6.2"
+version = "0.7.0"
 description = "Zero-dependency CLI and symmetric SKILL.md bridge connecting Gemini Skills with IDE coding agents (Antigravity, Claude Code, Cursor, Codex)."
 readme = "README.md"
 license = { file = "LICENSE" }

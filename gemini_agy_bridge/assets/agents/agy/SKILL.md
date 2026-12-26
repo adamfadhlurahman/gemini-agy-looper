@@ -35,6 +35,8 @@ Never make the user type terminal commands. Run `agy-looper` if available on `PA
 - **Branch mismatch warning**: If `pull-brief`, `pull-fix`, or `verify` prints `[WARN] Branch mismatch`, pause and confirm with the user (suggest `agy-looper handoff` or updating `Branch:` in `STATE.md`) before continuing.
 - **Prepare review for Gemini** ("siapkan review untuk Gemini", "konsul ke Gemini", "revisi via Gemini"):
   Run `agy-looper pack-state --review` (saves `.bridge/exchange/REVIEW_PACKET.md` with embedded `## Automated Security Audit` + copies to clipboard), then tell the user: *"Ringkasan hasil + audit keamanan sudah disimpan ke `.bridge/exchange/REVIEW_PACKET.md` & disalin ke clipboard. Di Gemini Task tinggal tulis review/revisimu; di Gemini Web tekan `Ctrl+V`."*
+- **UI reference / design spec** ("ekstrak desain", "extract design", "clone style", "buat `design.md` dari screenshot/URL"):
+  When the user drops a visual reference (screenshot, live URL, or screen recording) for an app build, extract **`design.md`** locally using `antislop-pixel` Output B (do **not** clone full HTML Output A into existing apps), then populate `Design Spec Source:`, `Design Read:`, `Dial:`, `Theme:`, and core hex/fonts in `.bridge/exchange/DESIGN_TOKENS.md` (`<= 40` lines). Never ask the user to clone `antislop` into Gemini.
 - **Session handoff, rollback & stats** ("save handoff", "mau new chat", "undo last brief", "rollback", "bridge stats"):
   Run `agy-looper handoff` (or `--resume`) for clean fresh-chat resets via `.bridge/exchange/HANDOFF_LATEST.md`, `agy-looper rollback` to restore pre-brief files from `.bridge/internal/snapshots/latest/`, or `agy-looper stats` to show saved quota turns.
 

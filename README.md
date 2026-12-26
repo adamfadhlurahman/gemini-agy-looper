@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.6.2):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `52/52` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v0.7.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `16` subcommands (including `audit --staged`, `hook`, `upgrade`, `handoff`), `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `53/53` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -168,7 +168,8 @@ flowchart LR
 - **Deterministic Tracking**: Toggle any item cleanly via `--check P0.1` / `--uncheck P0.1`, inspect summary with `--status`, or bootstrap straight from `init --profile <name>`.
 
 ### Token & Turn Optimization
-- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (**5 modes:** Plan, Root-Cause Debug, Formal Auditor, Guided Project Builder & Decision Gate, Session Handoff & Resume) with `agy-bridge` `SKILL.md` for IDE agents, plus **State-Driven Next-Prompt Handoff** copyable blocks at real transition boundaries.
+- **Symmetric Skill Architecture**: Pairs [`gemini-skill/agy-architect/SKILL.md`](gemini-skill/agy-architect/SKILL.md) (**6 modes:** **Mode 0 Discovery & Sparring**, Plan, Root-Cause Debug, Formal Auditor, Guided Project Builder & Decision Gate, Session Handoff & Resume) with `agy-bridge` `SKILL.md` for IDE agents, plus **State-Driven Next-Prompt Handoff** copyable blocks at real transition boundaries.
+- **Zero-Duplication `antislop-pixel` Design Bridge (v0.7.0)**: Drop visual references (screenshots, URLs, or recordings) straight into AGY to extract `design.md` via `antislop-pixel` Output B, then point `Design Spec Source:` + `Dial: ENERGY/RHYTHM/MOTION` inside `.bridge/exchange/DESIGN_TOKENS.md` (`<= 40` lines). Gemini reads the compact tokens without cloning `antislop` into Gemini Task.
 - **Auto-Managed `.antigravityignore`**: `init` automatically blocks `.bridge/internal/`, `snapshots/`, `last_run.log`, and outgoing packets (`PROJECT_CONTEXT.md`, `ERROR_PACKET.md`, `REVIEW_PACKET.md`) so Antigravity never wastes quota re-scanning them.
 - **Fast Lane vs. Bridge Lane**: Keeps simple 1-file tweaks directly in AGY; delegates multi-file architecture, roadmap guidance, post-build reviews, and stubborn bugs to Gemini.
 - **Mechanical 2-Strike Circuit Breaker (`verify`)**: Parses `## Verification Command` & `## Target Files`, tracks consecutive failures in `.bridge/internal/strikes.json`, sets `PYTHONDONTWRITEBYTECODE=1`, checks scope drift, and **auto-triggers `pack-error` on Strike 2** (`exit 2`).
@@ -217,6 +218,7 @@ flowchart LR
 *(Works in both **Folder Mode** and **Clipboard Mode**—English and Indonesian phrases supported)*
 
 - *"Initialize gemini-agy-looper in this project with a web-fullstack roadmap."*
+- *"Extract design spec (`design.md`) from this screenshot/URL and update `DESIGN_TOKENS.md`."* (uses local `antislop-pixel` Output B without cloning `antislop` into Gemini)
 - *"Check if gemini-agy-looper is ready."* (runs `doctor`)
 - *"Show the active roadmap phase."* / *"Mark P0.1 done."* (runs `checklist --active` / `--check P0.1`)
 - *"Prepare project context for Gemini."* / *"Pack context around `src/app.py`."* / *"Pack changed files only."* (runs `pack-context --skeleton`, `--around`, or `--changed`)

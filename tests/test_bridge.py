@@ -1510,6 +1510,43 @@ class BridgeCLITests(unittest.TestCase):
             self.assertEqual(cli._bump_state_loop(state_path), 1)
             self.assertIn("Loop: #01", state_path.read_text(encoding="utf-8"))
 
+    def test_design_tokens_populated_detection_and_mode0_sync_v070(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "web-fullstack"]), 0)
+            dt = t / ".bridge" / "exchange" / "DESIGN_TOKENS.md"
+            raw_default = dt.read_text(encoding="utf-8")
+            self.assertLessEqual(len(raw_default.splitlines()), 40)
+            self.assertFalse(cli._is_design_tokens_populated(raw_default))
+
+            # Placeholder strings must not trigger injection
+            self.assertFalse(cli._is_design_tokens_populated("- Design Spec Source: `<path/to/design.md>`"))
+            self.assertFalse(cli._is_design_tokens_populated("- Dial: ENERGY `<1-3>` / RHYTHM `<1-3>` / MOTION `<1-3>`"))
+            self.assertFalse(cli._is_design_tokens_populated("- Design Read: `<page kind>` for `<audience>`, `<visual language>`"))
+
+            # Real Design Spec Source, Dial, or Design Read must trigger injection
+            self.assertTrue(cli._is_design_tokens_populated("- Design Spec Source: `docs/design.md`"))
+            self.assertTrue(cli._is_design_tokens_populated("- Dial: ENERGY 2 / RHYTHM 3 / MOTION 1"))
+            self.assertTrue(cli._is_design_tokens_populated("- Design Read: Finance dashboard for retail investors, dense editorial"))
+
+            # pack-context injects DESIGN_TOKENS.md when Design Spec Source is populated
+            dt.write_text(raw_default.replace("`<path/to/design.md>`", "`docs/design.md`"), encoding="utf-8")
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                self.assertEqual(cli.main(["pack-context", "--target", str(t)]), 0)
+            ctx_text = (t / ".bridge" / "exchange" / "PROJECT_CONTEXT.md").read_text(encoding="utf-8")
+            self.assertIn("docs/design.md", ctx_text)
+            self.assertIn("## Design Tokens (.bridge/exchange/DESIGN_TOKENS.md)", ctx_text)
+
+        repo_root = Path(__file__).resolve().parent.parent
+        arch = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        bridge = (repo_root / ".agents/skills/agy-bridge/SKILL.md").read_text(encoding="utf-8")
+        for marker in ("Mode 0: Product Discovery & Sparring", "Product Lock", "antislop-pixel", "Design Spec Source"):
+            self.assertIn(marker, arch)
+        self.assertIn("antislop-pixel", bridge)
+        self.assertIn("Design Spec Source", bridge)
+        self.assertNotIn("—", arch)
+        self.assertNotIn("—", bridge)
+
 
 if __name__ == "__main__":
     unittest.main()

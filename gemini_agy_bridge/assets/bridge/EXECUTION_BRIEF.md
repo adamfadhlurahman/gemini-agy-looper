@@ -11,6 +11,7 @@
 
 ## Contracts / Schemas
 - Define exact function signatures, CLI flags, data schemas, or API shapes.
+- For UI slices, reference `.bridge/exchange/DESIGN_TOKENS.md` (and `Design Spec Source` if set) using local `antislop` rules; focus on UX flows, hierarchy, responsiveness, and required states (`loading`, `empty`, `error`, `disabled`, `focus-visible`).
 
 ## Security Invariants
 - List 1-3 security rules for this feature (e.g., RLS `auth.uid() = user_id`, no secrets in `NEXT_PUBLIC_`, server-side webhook verification), or write `N/A - pure local refactor`.

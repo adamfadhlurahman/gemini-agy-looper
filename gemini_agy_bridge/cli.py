@@ -1398,7 +1398,7 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         if _is_design_tokens_populated(dt_text):
             design_tokens_section = (
                 "\n## Design Tokens (.bridge/exchange/DESIGN_TOKENS.md)\n"
-                f"```markdown\n{_truncate_text(dt_text, 900)}\n```\n"
+                f"```markdown\n{_truncate_text(dt_text, 1600)}\n```\n"
             )
     if args.files or around_raw or changed_only:
         reserved = len(tree_text) + len(state_text) + len(neighbor_section) + len(design_tokens_section) + 300
@@ -2549,13 +2549,23 @@ def _maybe_create_design_tokens(target: Path, profile: str, *, force: bool = Fal
 
 
 def _is_design_tokens_populated(text: str) -> bool:
-    """Return True if DESIGN_TOKENS.md contains at least one real hex color or custom font."""
+    """Return True if DESIGN_TOKENS.md contains real colors, fonts, spec pointer, dial, or design read."""
     if _REAL_HEX_RE.search(text):
         return True
     for line in text.splitlines():
-        low = line.lower()
+        low = line.lower().strip()
         if "heading font:" in low and "<font>" not in low:
             return True
+        if "design spec source:" in low:
+            raw_val = line.split(":", 1)[1].split("(")[0].strip().strip("`")
+            if raw_val and "<" not in raw_val and raw_val.lower() not in {"none", "tbd", "n/a", "-"}:
+                return True
+        if "dial:" in low and re.search(r"energy\s*[1-3]\b.*rhythm\s*[1-3]\b.*motion\s*[1-3]\b", low):
+            return True
+        if "design read:" in low:
+            raw_val = line.split(":", 1)[1].strip()
+            if raw_val and "<page kind>" not in raw_val.lower() and "<audience>" not in raw_val.lower():
+                return True
     return False
 
 

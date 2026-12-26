@@ -2,6 +2,13 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v0.7.0` (2026-12-26) - Mode 0 Discovery Sparring & Zero-Duplication `antislop-pixel` Design Bridge
+- Added **Mode 0: Product Discovery & Sparring** to `gemini-skill/agy-architect/SKILL.md` (and bundled `gemini_agy_bridge/assets/gemini/SKILL.md`) with an explicit Anti-Premature-Spec Gate: stay divergent (2-3 directions with trade-offs, blind spots, non-goals, max 1-2 decisive questions/turn) until the user explicitly locks scope (*"kunci"* / *"lanjut ke brief"*), then emit a crisp 5-8 line **Product Lock** before entering Mode 4/Mode 1.
+- Upgraded **`DESIGN_TOKENS.md`** (still `<= 40` lines) with `Design Spec Source:` (pointer to measured `antislop-pixel` Output B `design.md`), `Design Read`, `Dial: ENERGY/RHYTHM/MOTION`, `Theme`, and `Identity Motif` so Gemini stays visually aligned **without** cloning `antislop` into Gemini Task.
+- Extended `_is_design_tokens_populated()` in `cli.py` to detect real `Design Spec Source:` paths, `Dial:` levels, and `Design Read:` lines (ignoring untouched `<...>` placeholders) and raised the `pack-context` injection cap from `900` to `1,250` chars so populated token files never clip.
+- Synced `EXECUTION_BRIEF.md`, `agy-bridge/SKILL.md`, `bridge-cache-guard.md` (still `12` lines < `25`), and `claude`/`cursor`/`codex` adapters with the `Design Spec Source` pointer and `[#NN G->A | UI]` route for visual references.
+- Added `test_design_tokens_populated_detection_and_mode0_sync_v070` (`53/53` unit tests).
+
 ## `v0.6.2` (2026-12-25) - Sequential Directional Handoff Tags (`[#NN A->G | TYPE]`) & `@agy-architect`
 - Added deterministic **`Loop: #00`** tracking in `.bridge/exchange/STATE.md` (auto-inserted on legacy `STATE.md` files) and sequential directional tags across packets and CLI outputs:
   - `pack-context` -> `[#NN A->G | CTX]`
