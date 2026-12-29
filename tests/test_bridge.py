@@ -1870,6 +1870,149 @@ class BridgeCLITests(unittest.TestCase):
             mock_verify_deny.assert_not_called()
             self.assertTrue(copied_msgs and "Execute brief" in copied_msgs[-1])
 
+    def test_state_loop_normalizes_duplicate_and_markdown_formats_v100(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "STATE.md"
+            state_path.write_text(
+                "# STATE\nBranch: main\nLoop: #01\n- **Loop:** #03\n- Loop: #02\n\n## Next\n- Continue\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(cli._read_state_loop(state_path), 3)
+            new_seq = cli._bump_state_loop(state_path)
+            self.assertEqual(new_seq, 4)
+            updated = state_path.read_text(encoding="utf-8")
+            self.assertIn("Loop: #04", updated)
+            self.assertEqual(len(list(cli._STATE_LOOP_RE.finditer(updated))), 1)
+            self.assertNotIn("- **Loop:**", updated)
+            self.assertNotIn("Loop: #01", updated)
+
+    def test_detect_project_profile_non_coding_and_ambiguous_v100(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            p, conf = security.detect_project_profile_with_confidence(t)
+            self.assertFalse(conf)
+            self.assertEqual(p, "cli-script")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "draft_content.json").write_text("{}", encoding="utf-8")
+            (t / "render.py").write_text("print('ok')\n", encoding="utf-8")
+            p, conf = security.detect_project_profile_with_confidence(t)
+            self.assertTrue(conf)
+            self.assertEqual(p, "creative-media")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "laporan.docx").write_bytes(b"docx")
+            (t / "data.xlsx").write_bytes(b"xlsx")
+            p, conf = security.detect_project_profile_with_confidence(t)
+            self.assertTrue(conf)
+            self.assertEqual(p, "docs-office")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "package.json").write_text('{"dependencies":{"react":"19"}}', encoding="utf-8")
+            (t / "clip.mp4").write_bytes(b"mp4")
+            (t / "clip2.mp4").write_bytes(b"mp4")
+            p, conf = security.detect_project_profile_with_confidence(t)
+            self.assertTrue(conf)
+            self.assertEqual(p, "landing-static")
+
+    def test_init_non_coding_creates_style_lock_5block_brief_and_data_boundary_v100(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "docs-office"]), 0)
+            sl = t / ".bridge" / "exchange" / "STYLE_LOCK.md"
+            self.assertTrue(sl.is_file())
+            self.assertLessEqual(len(sl.read_text(encoding="utf-8").splitlines()), 40)
+            self.assertFalse((t / ".bridge" / "exchange" / "DESIGN_TOKENS.md").exists())
+
+            brief = (t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8")
+            for heading in ("## Goal", "## Out of Scope", "## Inputs & Outputs", "## Creative / Quality Spec", "## Verify"):
+                self.assertIn(heading, brief)
+            self.assertNotIn("## Security Invariants", brief)
+
+            state = (t / ".bridge" / "exchange" / "STATE.md").read_text(encoding="utf-8")
+            self.assertIn("Profile: docs-office", state)
+
+            gem_ignore = (t / ".geminiignore").read_text(encoding="utf-8")
+            self.assertIn(".env", gem_ignore)
+            self.assertIn("*.db", gem_ignore)
+            self.assertNotIn("*.pdf", gem_ignore)
+            self.assertNotIn("*.xlsx", gem_ignore)
+            self.assertNotIn("*.csv", gem_ignore)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "cli-script"]), 0)
+            gem_ignore = (t / ".geminiignore").read_text(encoding="utf-8")
+            self.assertIn("*.pdf", gem_ignore)
+            self.assertIn("*.xlsx", gem_ignore)
+            self.assertIn("*.csv", gem_ignore)
+
+    def test_review_packet_non_git_delta_and_hides_security_noise_v100(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "creative-media"]), 0)
+            (t / "qc").mkdir()
+            (t / "qc" / "preview.mp4").write_bytes(b"0" * 2048)
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                self.assertEqual(cli.main(["pack-state", "--target", str(t), "--review"]), 0)
+            rev1 = (t / ".bridge" / "exchange" / "REVIEW_PACKET.md").read_text(encoding="utf-8")
+            self.assertNotIn("## Automated Security Audit", rev1)
+            self.assertNotIn("## Git Status", rev1)
+            self.assertIn("End-User & Target-App Gate", rev1)
+            self.assertIn("VERIFIED_LOCAL", rev1)
+            self.assertIn("qc/preview.mp4", rev1)
+            self.assertIn("2.0 KB", rev1)
+
+            # Second loop picks up newly created file as [new]
+            (t / "qc" / "final.png").write_bytes(b"1" * 1024)
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                self.assertEqual(cli.main(["pack-state", "--target", str(t), "--review"]), 0)
+            rev2 = (t / ".bridge" / "exchange" / "REVIEW_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("qc/final.png", rev2)
+            self.assertIn("[new]", rev2)
+            self.assertIn("Loop: #02", (t / ".bridge" / "exchange" / "STATE.md").read_text(encoding="utf-8"))
+
+    def test_style_lock_populated_injection_and_verify_short_heading_v100(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "creative-media"]), 0)
+            sl = t / ".bridge" / "exchange" / "STYLE_LOCK.md"
+            self.assertFalse(cli._is_style_lock_populated(sl.read_text(encoding="utf-8")))
+            sl.write_text("# STYLE_LOCK\n- Safe Zone / Margins: x:90..930 y:160..1580\n", encoding="utf-8")
+            self.assertTrue(cli._is_style_lock_populated(sl.read_text(encoding="utf-8")))
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                self.assertEqual(cli.main(["pack-context", "--target", str(t)]), 0)
+            ctx = (t / ".bridge" / "exchange" / "PROJECT_CONTEXT.md").read_text(encoding="utf-8")
+            self.assertIn("## Style Lock (.bridge/exchange/STYLE_LOCK.md)", ctx)
+            self.assertIn("x:90..930", ctx)
+
+            brief = t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md"
+            brief.write_text(
+                "# EXECUTION_BRIEF\n\n## Goal\nCheck verify heading\n\n## Verify\n```bash\necho ok-verify\n```\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(cli._parse_verification_command(brief.read_text(encoding="utf-8")), "echo ok-verify")
+
+    def test_v100_skill_sync_and_dual_gates_present(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        pairs = (
+            ("gemini-skill/agy-architect/SKILL.md", "gemini_agy_bridge/assets/gemini/SKILL.md"),
+            (".agents/skills/agy-bridge/SKILL.md", "gemini_agy_bridge/assets/agents/agy/SKILL.md"),
+        )
+        for s, d in pairs:
+            self.assertEqual((repo_root / s).read_bytes(), (repo_root / d).read_bytes())
+        arch = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        for marker in ("STYLE_LOCK.md", "Creative Micro-Fix", "Perceptual / End-User Gate", "VERIFIED_LOCAL", "APPROVED_SHIP", "creative-media", "docs-office"):
+            self.assertIn(marker, arch)
+        self.assertNotIn("—", arch)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,11 +22,112 @@ PROFILES: dict[str, str] = {
     "mobile-app": "Mobile apps (Flutter / React Native / Expo)",
     "data-ai": "Data pipelines, analytics, ML, and AI agent workflows",
     "landing-static": "Marketing sites, portfolios, and static docs (lean)",
+    "creative-media": "Video editing, CapCut/FFmpeg/Remotion, design & social media (non-coding)",
+    "docs-office": "Word/PDF/PPTX/Excel documents, reports, and research decks (non-coding)",
 }
 
 
 def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
     """Return tailored end-to-end SDLC phases for the selected project profile."""
+    if profile == "creative-media":
+        return (
+            RoadmapPhase(
+                0,
+                "Concept, Audience & Rules",
+                "Lock the creative angle, platform limits, and deliverable specs before editing.",
+                (
+                    ("P0.1", "Define target audience, hook/angle, and core message"),
+                    ("P0.2", "List platform, contest, or client rules (aspect ratio, duration, 0% Pro, hashtags)"),
+                    ("P0.3", "Confirm target playback app (e.g., CapCut Mobile, TikTok, Reels, YouTube)"),
+                ),
+            ),
+            RoadmapPhase(
+                1,
+                "Style Lock & Source Assets",
+                "Lock reusable visual/audio rules inside STYLE_LOCK.md and organize raw media.",
+                (
+                    ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (fonts, safe zone, tone, pacing, rules)"),
+                    ("P1.2", "Collect & verify source footage, audio, logos, and licensed/free assets"),
+                ),
+            ),
+            RoadmapPhase(
+                2,
+                "Rough Cut & Core Build",
+                "Assemble the core story, pacing, overlays, and captions via 5-block briefs.",
+                (
+                    ("P2.1", "Assemble sequence/script/timeline covering full structure"),
+                    ("P2.2", "Apply typography, safe zones, transitions, and audio mix per `STYLE_LOCK.md`"),
+                ),
+            ),
+            RoadmapPhase(
+                3,
+                "Perceptual Polish & Target-App Reality Check",
+                "Pass BOTH human feel review and real playback inside the target app.",
+                (
+                    ("P3.1", "Perceptual / End-User Gate: check pacing, readability, contrast, and anti-AI-slop feel"),
+                    ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): open & inspect inside real target app/phone"),
+                ),
+            ),
+            RoadmapPhase(
+                4,
+                "Final Export & Delivery",
+                "Export clean deliverable, copy/metadata, and archive source draft.",
+                (
+                    ("P4.1", "Export final deliverable and confirm audio/sync/file size on target device"),
+                    ("P4.2", "Prepare caption, title, hashtags, or handoff notes and keep source draft backup"),
+                ),
+            ),
+        )
+
+    if profile == "docs-office":
+        return (
+            RoadmapPhase(
+                0,
+                "Brief, Audience & Required Format",
+                "Clarify reader, purpose, page/slide limit, and submission format.",
+                (
+                    ("P0.1", "Confirm reader/reviewer, objective, and required output format (DOCX/PDF/PPTX/XLSX)"),
+                    ("P0.2", "Collect formatting rules (margins, font, citation style, page/slide cap)"),
+                ),
+            ),
+            RoadmapPhase(
+                1,
+                "Source Verification & Style Lock",
+                "Anchor every claim to real source documents and lock reusable rules.",
+                (
+                    ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (tone, margins, fonts, citations, rules)"),
+                    ("P1.2", "Verify all input PDFs/spreadsheets/references (never place secrets/private IDs in folder)"),
+                ),
+            ),
+            RoadmapPhase(
+                2,
+                "Outline & Draft Build",
+                "Build clean structure, tables, charts, and prose via 5-block briefs.",
+                (
+                    ("P2.1", "Lock outline/slide cadence and key evidence per section"),
+                    ("P2.2", "Generate full draft with grounded numbers, citations, and consistent formatting"),
+                ),
+            ),
+            RoadmapPhase(
+                3,
+                "Readability & Target-App Reality Check",
+                "Audit prose, accuracy, and real rendering inside Word/PowerPoint/Excel/PDF.",
+                (
+                    ("P3.1", "Perceptual / End-User Gate: verify prose flow, zero AI-slop, numbers & citations match sources"),
+                    ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): open & inspect rendered pages/slides in real target app"),
+                ),
+            ),
+            RoadmapPhase(
+                4,
+                "Final Proof & Delivery",
+                "Deliver final exported file and preserve editable source.",
+                (
+                    ("P4.1", "Export final PDF/DOCX/PPTX/XLSX and verify zero clipping, orphan headers, or broken links"),
+                    ("P4.2", "Archive editable master copy cleanly"),
+                ),
+            ),
+        )
+
     if profile == "landing-static":
         return (
             RoadmapPhase(

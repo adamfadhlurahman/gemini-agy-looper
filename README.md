@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v0.9.3):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, brownfield-safe `init --no-roadmap`, `6` SDLC project profiles (`--profile auto`), `16` language skeleton extractors + 1-hop `--around`, `64/64` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v1.0.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, **8 profiles** (6 coding + `creative-media` & `docs-office` non-coding lean modes), `16` language skeleton extractors + 1-hop `--around`, `70/70` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -152,6 +152,12 @@ flowchart LR
 ---
 
 ## Complete Feature List
+
+### Non-Coding Lean Mode: Video, Design & Office Docs (`v1.0.0`)
+- **2 New Non-Coding Profiles (`creative-media` & `docs-office`)**: Auto-detected when no coding manifest is present (with explicit Turn-1 choice on empty folders). Stores `Profile: <name>` in `STATE.md`, skips `SEC-001..011` / `git init` / `Phase 3 Security` noise, switches `EXECUTION_BRIEF.md` to **5 lean blocks** (`Goal`, `Out of Scope`, `Inputs & Outputs`, `Creative / Quality Spec`, `Verify`), and swaps `DESIGN_TOKENS.md` for **`STYLE_LOCK.md`** (`<= 40` lines).
+- **Split Secret vs Document Boundary**: Secrets (`.env*`, keys, `*credentials*`) and raw DBs (`.db`, `.sqlite*`, `.parquet`, `.dump`, `.bak`) remain **strictly blocked in every profile**. Working documents (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.srt`) stay readable inside `docs-office` & `creative-media` (with a clear privacy reminder).
+- **Non-Git `REVIEW_PACKET.md` Deltas + Dual Auditor Gates**: Non-Git folders now track file deltas + human sizes (`qc/preview.mp4 (10.1 MB) [new]`) instead of empty lists. Mode 3 enforces **Perceptual / End-User Gate** + **Target-App Reality Check** (`VERIFIED_LOCAL` vs `APPROVED_SHIP`), plus **`Creative Micro-Fix`** (`< 400` tokens) for quick visual/timing tweaks.
+- **Canonical `Loop: #NN` Deduper**: Automatically merges duplicate/markdown `Loop:` lines into one single sequential counter across `STATE.md` and every handoff packet.
 
 ### Safe Hybrid Watch Mode & Brownfield Adoption (`v0.9.0`)
 - **Manual vs Safe Watch Choice Gate (`agy-looper watch`)**: Choose freely before starting (and switch anytime mid-project):

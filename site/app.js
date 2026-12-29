@@ -593,8 +593,8 @@ const COMMANDS = [
     name: "checklist",
     cat: "setup",
     catLabel: "Setup & Roadmap",
-    desc: "Buat, lihat progres, cetak fase aktif saja (--active), atau tandai selesai (--check P0.1) di .bridge/exchange/ROADMAP.md.",
-    trigger: 'Ucapkan: "Create a web-fullstack roadmap" / "Mark P0.1 done"',
+    desc: "Buat, lihat progres, cetak fase aktif (--active), atau centang item di ROADMAP.md (8 profil: 6 coding + creative-media & docs-office non-coding).",
+    trigger: 'Ucapkan: "Create a creative-media roadmap" / "Mark P0.1 done"',
   },
   {
     name: "rollback",

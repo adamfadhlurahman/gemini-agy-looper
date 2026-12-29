@@ -2,6 +2,16 @@
 
 All notable changes in `adamfadhlurahman/gemini-agy-looper`.
 
+## `v1.0.0` (2026-12-29) - Coding + Non-Coding (`creative-media` & `docs-office`) & Canonical Loop Fix
+- Added **2 non-coding lean profiles**: **`creative-media`** (CapCut, FFmpeg, Remotion, design) and **`docs-office`** (Word, PDF, PPTX, Excel, research) with 5-phase tailored roadmaps (no `Phase 3 Security`, `Client vs Server Boundary`, or `git init` noise).
+- Upgraded **`detect_project_profile_with_confidence()`** in `security.py`: preserves coding-manifest priority, detects media/CapCut (`draft_content.json`, `.mp4`, `.wav`, `.srt`) and Office docs (`.docx`, `.pdf`, `.pptx`, `.xlsx`, `.csv`), and flags empty/ambiguous folders cleanly instead of guessing silently.
+- Added **`Profile:`** in `STATE.md` (100% backward-compatible: existing projects without `Profile:` remain strict coding mode), **`STYLE_LOCK.md`** (`<= 40` lines, auto-injected into `pack-context` once populated), **5-block non-coding `EXECUTION_BRIEF.md`**, and `## Verify` heading support in `cmd_verify`.
+- **Split Secret vs Document Boundary**: secrets (`.env*`, keys, `*credentials*`) and raw DBs (`.db`, `.sqlite*`, `.parquet`, `.dump`, `.bak`) stay **blocked in every profile**; working documents (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`) remain readable on `docs-office` & `creative-media` with an explicit privacy notice.
+- Added **non-Git file delta tracking** (`review_snapshot.json`) in `pack-state --review`: shows created/modified files with human sizes (`10.1 MB`, `2.0 KB`) and replaces coding audit blocks with `## End-User & Target-App Gate` on non-coding profiles.
+- Fixed **duplicate/jumping `Loop: #NN` bug**: `_STATE_LOOP_RE` now matches loose markdown variants (`- **Loop:** #03`), takes `max()`, strips duplicates, and writes one canonical `Loop: #NN` line.
+- Updated `agy-architect/SKILL.md` with **Perceptual / End-User Gate**, **Target-App Reality Check (`VERIFIED_LOCAL` vs `APPROVED_SHIP`)**, and **`Creative Micro-Fix` (`< 400` tokens)**.
+- Added 6 comprehensive `v1.0.0` unit tests (`70/70` unit tests passing; self-audit `CRITICAL=0 HIGH=0 MEDIUM=0`).
+
 ## `v0.9.3` (2026-12-26) - Block `mcp` Calls in Headless `agy -p` & Generic Permission Guard
 - Fixed the second headless `agy -p` permission auto-deny discovered during live Windows testing: when global MCP routing plugins (such as `agy-fast_fast`) are active, `agy -p` attempts `mcp_*` calls and gets auto-denied (`required the "mcp" permission`). Now `watch --exec agy` instructs `agy -p` to use **only built-in `read_file`, `edit_file`, and `write_file`** (no shell commands and no `mcp_*` calls).
 - Generalized the permission-denied detector in `cmd_watch` to catch **any** `required the "<type>" permission` / `no output produced ... permission` message (`command`, `mcp`, etc.), **skipping host `verify`** so untouched files are never falsely reported as PASS, and automatically copying the manual trigger prompt to clipboard.

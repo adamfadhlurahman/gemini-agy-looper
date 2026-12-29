@@ -25,8 +25,10 @@ from .roadmap import (
     toggle_item as toggle_roadmap_item,
 )
 from .security import (
+    NON_CODING_PROFILES,
     audit_project,
     detect_project_profile,
+    detect_project_profile_with_confidence,
     format_audit_json,
     format_audit_summary_md,
     format_audit_text,
@@ -57,6 +59,7 @@ EXCHANGE_FILES = (
     "ROADMAP.md",
     "HANDOFF_LATEST.md",
     "DESIGN_TOKENS.md",
+    "STYLE_LOCK.md",
 )
 
 STATEFUL_EXCHANGE_FILES = (
@@ -68,6 +71,7 @@ STATEFUL_EXCHANGE_FILES = (
     "REVIEW_PACKET.md",
     "HANDOFF_LATEST.md",
     "DESIGN_TOKENS.md",
+    "STYLE_LOCK.md",
 )
 
 UI_PROFILES = {"web-fullstack", "mobile-app", "landing-static"}
@@ -75,9 +79,32 @@ UI_PROFILES = {"web-fullstack", "mobile-app", "landing-static"}
 HOOK_START = "# >>> agy-looper pre-commit >>>"
 HOOK_END = "# <<< agy-looper pre-commit <<<"
 _STATE_BRANCH_RE = re.compile(r"(?im)^branch:\s*([^\r\n]+)$")
-_STATE_LOOP_RE = re.compile(r"(?im)^loop:\s*#?(\d+)\s*$")
+_STATE_LOOP_RE = re.compile(r"(?im)^[ \t]*(?:[-*]\s+)?(?:\*\*)?loop:(?:\*\*)?\s*#?(\d+)\s*$")
 _STATE_MODE_RE = re.compile(r"(?im)^mode:\s*(manual|watch)\s*$")
+_STATE_PROFILE_RE = re.compile(r"(?im)^[ \t]*(?:[-*]\s+)?(?:\*\*)?profile:(?:\*\*)?\s*([a-z0-9\-]+)\s*$")
 _REAL_HEX_RE = re.compile(r"#[0-9A-Fa-f]{3,8}\b")
+
+NON_CODING_BRIEF_TEMPLATE = """# EXECUTION_BRIEF
+
+## Goal
+- Describe the deliverable or revision in 1-2 plain sentences.
+
+## Out of Scope
+- List 1-2 items NOT to touch in this pass.
+
+## Inputs & Outputs
+- Inputs: `<source files, media, PDF, spreadsheet, or references>`
+- Outputs: `<target draft/export path>`
+
+## Creative / Quality Spec
+- Follow `.bridge/exchange/STYLE_LOCK.md` (tone, fonts, safe zones/margins, platform/contest rules).
+- Note any specific timing, layout, citation, or visual adjustments for this slice.
+
+## Verify
+```bash
+# Quick check command or preview output step (followed by Perceptual & Target-App Reality Check)
+```
+"""
 
 _WATCH_SENSITIVE_RE = re.compile(
     r"(?i)\b(?:auth(?:entication|orization)?|oauth|jwt|session|rls|row[- ]level security|"
@@ -102,7 +129,7 @@ BRIDGE_GITIGNORE_ENTRIES = (
     ".bridge/run.py",
 )
 
-GEMINIIGNORE_ENTRIES = (
+GEMINIIGNORE_SECRET_AND_DB_ENTRIES = (
     ".env",
     ".env.*",
     "!.env.example",
@@ -115,11 +142,6 @@ GEMINIIGNORE_ENTRIES = (
     "*secret*",
     "id_rsa*",
     "id_ed25519*",
-    "*.csv",
-    "*.tsv",
-    "*.xlsx",
-    "*.xls",
-    "*.pdf",
     "*.db",
     "*.sqlite",
     "*.sqlite3",
@@ -130,6 +152,16 @@ GEMINIIGNORE_ENTRIES = (
     ".bridge/internal/",
     ".bridge/run.py",
 )
+
+GEMINIIGNORE_DOC_DATA_ENTRIES = (
+    "*.csv",
+    "*.tsv",
+    "*.xlsx",
+    "*.xls",
+    "*.pdf",
+)
+
+GEMINIIGNORE_ENTRIES = GEMINIIGNORE_SECRET_AND_DB_ENTRIES + GEMINIIGNORE_DOC_DATA_ENTRIES
 
 ANTIGRAVITYIGNORE_ENTRIES = (
     ".bridge/internal/",
@@ -513,34 +545,60 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     roadmap_created = False
     design_tokens_created = False
+    style_lock_created = False
     no_roadmap = bool(getattr(args, "no_roadmap", False))
     brownfield, brownfield_reason = _detect_brownfield(target)
-    profile = getattr(args, "profile", None)
-    detected_profile = detect_project_profile(target)
-    if profile == "auto":
-        profile = detected_profile
-    if profile and not no_roadmap:
-        try:
-            roadmap_text = render_roadmap(profile)
-        except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+    raw_profile = getattr(args, "profile", None)
+    detected_profile, profile_confident = detect_project_profile_with_confidence(target)
+    profile = detected_profile if raw_profile == "auto" else raw_profile
+    effective_profile = profile or (detected_profile if profile_confident else "")
+    is_non_coding = effective_profile in NON_CODING_PROFILES
+
+    if profile:
+        if profile not in ROADMAP_PROFILES:
+            valid = ", ".join(ROADMAP_PROFILES.keys())
+            print(f"Error: Unknown profile '{profile}'. Choose from: {valid}", file=sys.stderr)
             return 1
-        roadmap_path = exchange_dir / "ROADMAP.md"
-        if args.force or not roadmap_path.exists():
-            roadmap_path.write_text(roadmap_text, encoding="utf-8")
-            roadmap_created = True
+        _set_state_profile(exchange_dir / "STATE.md", profile)
+        if not no_roadmap:
+            roadmap_text = render_roadmap(profile)
+            roadmap_path = exchange_dir / "ROADMAP.md"
+            if args.force or not roadmap_path.exists():
+                roadmap_path.write_text(roadmap_text, encoding="utf-8")
+                roadmap_created = True
         if _maybe_create_design_tokens(target, profile, force=args.force):
             design_tokens_created = True
-    elif profile and no_roadmap:
-        if _maybe_create_design_tokens(target, profile, force=args.force):
-            design_tokens_created = True
+        if _maybe_create_style_lock(target, profile, force=args.force):
+            style_lock_created = True
+        if is_non_coding:
+            brief_dst = exchange_dir / "EXECUTION_BRIEF.md"
+            if args.force or not brief_dst.exists() or "## Security Invariants" in _read_text_smart(brief_dst):
+                brief_dst.write_text(NON_CODING_BRIEF_TEMPLATE, encoding="utf-8")
+                _record_contract_hash(target, "EXECUTION_BRIEF.md", NON_CODING_BRIEF_TEMPLATE)
     elif not no_roadmap and not (exchange_dir / "ROADMAP.md").exists():
-        print(
-            f"- Detected project profile: {detected_profile} "
-            "(run `agy-looper checklist --profile auto` to generate ROADMAP.md)."
-        )
+        if profile_confident:
+            print(
+                f"- Detected project profile: {detected_profile} "
+                "(run `agy-looper checklist --profile auto` to generate ROADMAP.md)."
+            )
+            if detected_profile in NON_CODING_PROFILES:
+                _set_state_profile(exchange_dir / "STATE.md", detected_profile)
+                if _maybe_create_style_lock(target, detected_profile, force=args.force):
+                    style_lock_created = True
+                brief_dst = exchange_dir / "EXECUTION_BRIEF.md"
+                if args.force or "## Security Invariants" in _read_text_smart(brief_dst):
+                    brief_dst.write_text(NON_CODING_BRIEF_TEMPLATE, encoding="utf-8")
+                    _record_contract_hash(target, "EXECUTION_BRIEF.md", NON_CODING_BRIEF_TEMPLATE)
+        else:
+            print(
+                "- Folder is empty or ambiguous; choose mode explicitly via "
+                "`--profile web-fullstack|cli-script|creative-media|docs-office` "
+                "(or tell @agy-architect what you are building in Turn 1)."
+            )
     if design_tokens_created:
         print(f"- Created UI design tokens template: {exchange_dir / 'DESIGN_TOKENS.md'}")
+    if style_lock_created:
+        print(f"- Created non-coding style lock template: {exchange_dir / 'STYLE_LOCK.md'}")
 
     # Archive deprecated .agents/workflows/bridge-*.md if upgrading from an older install
     archived_workflows: list[str] = []
@@ -561,8 +619,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         if _ensure_ignore_entry(target, entry, ".gitignore"):
             added_ignores.append(entry)
 
+    active_gemini_ignores = (
+        GEMINIIGNORE_SECRET_AND_DB_ENTRIES if is_non_coding else GEMINIIGNORE_ENTRIES
+    )
     added_gemini_ignores: list[str] = []
-    for entry in GEMINIIGNORE_ENTRIES:
+    for entry in active_gemini_ignores:
         if _ensure_ignore_entry(target, entry, ".geminiignore"):
             added_gemini_ignores.append(entry)
 
@@ -570,6 +631,12 @@ def cmd_init(args: argparse.Namespace) -> int:
     for entry in ANTIGRAVITYIGNORE_ENTRIES:
         if _ensure_ignore_entry(target, entry, ".antigravityignore"):
             added_agy_ignores.append(entry)
+
+    if is_non_coding:
+        print(
+            f"[INFO] Non-coding profile `{effective_profile}` active: secrets (.env/keys) and raw DBs stay blocked, "
+            "while working docs (.pdf/.docx/.pptx/.xlsx/.csv/.srt) remain readable. Never place IDs or bank statements in this folder."
+        )
 
     print(f"Initialized gemini-agy-looper in {target}")
     print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
@@ -1159,8 +1226,11 @@ def _extract_markdown_section(markdown_text: str, heading: str) -> str:
 
 
 def _parse_verification_command(markdown_text: str) -> str | None:
-    """Extract a runnable verification command from ## Verification Command."""
-    section = _extract_markdown_section(markdown_text, "Verification Command")
+    """Extract a runnable verification command from ## Verification Command (or ## Verify)."""
+    section = (
+        _extract_markdown_section(markdown_text, "Verification Command")
+        or _extract_markdown_section(markdown_text, "Verify")
+    )
     if not section:
         return None
 
@@ -1451,6 +1521,14 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
                 "\n## Design Tokens (.bridge/exchange/DESIGN_TOKENS.md)\n"
                 f"```markdown\n{_truncate_text(dt_text, 1600)}\n```\n"
             )
+    style_lock_path = _exchange_dir(target) / "STYLE_LOCK.md"
+    if style_lock_path.is_file():
+        sl_text = _read_text_smart(style_lock_path).strip()
+        if _is_style_lock_populated(sl_text):
+            design_tokens_section += (
+                "\n## Style Lock (.bridge/exchange/STYLE_LOCK.md)\n"
+                f"```markdown\n{_truncate_text(sl_text, 1600)}\n```\n"
+            )
     if args.files or around_raw or changed_only:
         reserved = len(tree_text) + len(state_text) + len(neighbor_section) + len(design_tokens_section) + 300
         remaining = max(800, args.max_chars - reserved)
@@ -1542,10 +1620,13 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
 
     is_review = bool(getattr(args, "review", False))
     max_chars = max(500, int(getattr(args, "max_chars", DEFAULT_MAX_ERROR_CHARS)))
+    is_git = _is_git_repo(target)
+    non_coding = _is_non_coding_profile(target)
 
     changed_files: list[Path] = []
     diff_stat_text = ""
-    if _is_git_repo(target):
+    non_git_delta_lines: list[str] = []
+    if is_git:
         ok_status, status_out = _run_git(target, ["status", "-s"])
         git_status = status_out or "(clean)" if ok_status else f"(git unavailable: {status_out})"
         if is_review:
@@ -1574,6 +1655,7 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
     else:
         git_status = "(not a git repository)"
         if is_review:
+            non_git_delta_lines = _collect_non_git_delta(target, _internal_dir(target))
             for entry in ENTRY_POINT_CANDIDATES:
                 candidate = target / entry
                 if candidate.is_file() and not is_excluded_path(entry):
@@ -1601,20 +1683,33 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
             blocks.append(block)
             budget -= len(block)
 
-        audit_res = audit_project(target, max_findings=20)
-        audit_section = f"\n## Automated Security Audit\n{format_audit_summary_md(audit_res, max_lines=20)}\n"
-        changed_section = "\n\n".join(blocks) if blocks else "(no changed source files detected)"
+        if non_coding:
+            audit_section = (
+                "\n## End-User & Target-App Gate (Non-Coding Profile)\n"
+                "- Perceptual check: verify readability, aesthetics, pacing, and zero AI-slop feel.\n"
+                "- Reality check: mark `VERIFIED_LOCAL` (script/preview OK) vs `APPROVED_SHIP` (opened inside target app).\n"
+            )
+        else:
+            audit_res = audit_project(target, max_findings=20)
+            audit_section = f"\n## Automated Security Audit\n{format_audit_summary_md(audit_res, max_lines=20)}\n"
+
+        if blocks:
+            changed_section = "\n\n".join(blocks)
+        elif non_git_delta_lines:
+            changed_section = "\n".join(non_git_delta_lines)
+        else:
+            changed_section = "(no changed source files detected)"
         diff_section = (
             f"\n## Diff Stat\n```text\n{diff_stat_text}\n```\n" if diff_stat_text else ""
         )
+        git_section = f"## Git Status\n```text\n{git_status}\n```\n" if (is_git or not non_coding) else ""
         rev_tag = _format_handoff_tag(_bump_state_loop(state_path), "A->G", "REV")
         summary = (
             "# BRIDGE_REVIEW_PACKET\n\n"
             f"**Handoff Tag:** `{rev_tag}`\n\n"
             "## STATE.md\n"
             f"{state_text}\n\n"
-            "## Git Status\n"
-            f"```text\n{git_status}\n```\n"
+            f"{git_section}"
             f"{diff_section}"
             f"{audit_section}\n"
             f"## Changed / Key Files\n{changed_section}\n"
@@ -2535,22 +2630,30 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         )
 
     state_file = exchange_dir / "STATE.md"
+    active_profile = _read_state_profile(state_file)
+    non_coding_doc = active_profile in NON_CODING_PROFILES
     if state_file.is_file():
         state_lines = len(_read_text_smart(state_file).splitlines())
         if state_lines > 45:
             print(f"[WARN] .bridge/exchange/STATE.md is {state_lines} lines (> 45); trim to keep cache lean.")
+    if active_profile:
+        mode_tag = "non-coding lean mode" if non_coding_doc else "coding mode"
+        print(f"[OK] Project profile: {active_profile} ({mode_tag})")
 
     roadmap_file = exchange_dir / "ROADMAP.md"
     if roadmap_file.is_file():
         print(f"[OK] {format_roadmap_status(_read_text_smart(roadmap_file)).splitlines()[0]}")
 
-    audit_res = audit_project(target, max_findings=20)
-    ac = audit_res.counts()
-    sev_tag = "WARN" if (ac["CRITICAL"] > 0 or ac["HIGH"] > 0) else "OK"
-    print(
-        f"[{sev_tag}] Security audit: CRITICAL={ac['CRITICAL']} HIGH={ac['HIGH']} MEDIUM={ac['MEDIUM']} "
-        "(run `agy-looper audit` for details)"
-    )
+    if non_coding_doc:
+        print("[OK] Coding security audit skipped for non-coding profile (secret boundary remains enforced).")
+    else:
+        audit_res = audit_project(target, max_findings=20)
+        ac = audit_res.counts()
+        sev_tag = "WARN" if (ac["CRITICAL"] > 0 or ac["HIGH"] > 0) else "OK"
+        print(
+            f"[{sev_tag}] Security audit: CRITICAL={ac['CRITICAL']} HIGH={ac['HIGH']} MEDIUM={ac['MEDIUM']} "
+            "(run `agy-looper audit` for details)"
+        )
 
     headless_clis = [name for name in ("agy", "claude", "codex") if shutil.which(name)]
     if headless_clis:
@@ -2947,33 +3050,145 @@ def _read_state_branch(state_path: Path) -> str | None:
     return val
 
 
+def _read_state_profile(state_path: Path) -> str:
+    """Return Profile: <name> from STATE.md if set, else ''."""
+    if not state_path.is_file():
+        return ""
+    m = _STATE_PROFILE_RE.search(_read_text_smart(state_path))
+    return m.group(1).lower() if m else ""
+
+
+def _set_state_profile(state_path: Path, profile: str) -> None:
+    """Write or update canonical Profile: <name> line in STATE.md."""
+    if not profile or not state_path.is_file():
+        return
+    text = _read_text_smart(state_path)
+    line_val = f"Profile: {profile}"
+    if _STATE_PROFILE_RE.search(text):
+        updated = _STATE_PROFILE_RE.sub(line_val, text, count=1)
+    elif _STATE_MODE_RE.search(text):
+        updated = _STATE_MODE_RE.sub(lambda m: f"{m.group(0).rstrip()}\n{line_val}", text, count=1)
+    elif _STATE_LOOP_RE.search(text):
+        updated = _STATE_LOOP_RE.sub(lambda m: f"{m.group(0).rstrip()}\n{line_val}", text, count=1)
+    else:
+        lines = text.splitlines()
+        if lines and lines[0].startswith("#"):
+            lines.insert(1, line_val)
+        else:
+            lines.insert(0, line_val)
+        updated = "\n".join(lines).rstrip("\r\n") + "\n"
+    state_path.write_text(updated, encoding="utf-8")
+
+
+def _is_non_coding_profile(target: Path) -> bool:
+    """Return True when target's STATE.md declares a non-coding profile."""
+    return _read_state_profile(_exchange_dir(target) / "STATE.md") in NON_CODING_PROFILES
+
+
+def _maybe_create_style_lock(target: Path, profile: str, *, force: bool = False) -> bool:
+    """Create compact STYLE_LOCK.md (<= 40 lines) only for non-coding profiles."""
+    if profile not in NON_CODING_PROFILES:
+        return False
+    src = ASSETS_ROOT / "bridge" / "STYLE_LOCK.md"
+    if not src.is_file():
+        return False
+    dst = _exchange_dir(target) / "STYLE_LOCK.md"
+    if dst.exists() and not force:
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return True
+
+
+def _is_style_lock_populated(text: str) -> bool:
+    """Return True when STYLE_LOCK.md has at least one non-placeholder rule or hex color."""
+    if _REAL_HEX_RE.search(text):
+        return True
+    for line in text.splitlines():
+        s = line.strip()
+        if not s.startswith("- ") or ":" not in s:
+            continue
+        label, raw_val = s.split(":", 1)
+        if "palette" in label.lower():
+            continue
+        val = raw_val.strip().strip("`")
+        if val and "<" not in val and val != "#":
+            return True
+    return False
+
+
+def _format_human_size(num_bytes: int) -> str:
+    """Format byte size cleanly for non-Git review deltas."""
+    if num_bytes >= 1024 * 1024:
+        return f"{num_bytes / (1024 * 1024):.1f} MB"
+    if num_bytes >= 1024:
+        return f"{num_bytes / 1024:.1f} KB"
+    return f"{num_bytes} B"
+
+
+def _collect_non_git_delta(target: Path, internal_dir: Path, max_items: int = 12) -> list[str]:
+    """Track non-secret files across non-Git review snapshots and return created/modified deltas."""
+    snap_path = internal_dir / "review_snapshot.json"
+    prev_raw = _load_json(snap_path, {})
+    prev_files = prev_raw.get("files", {}) if isinstance(prev_raw, dict) else {}
+    cur_files: dict[str, dict[str, float]] = {}
+    deltas: list[tuple[float, str]] = []
+    recents: list[tuple[float, str]] = []
+
+    for root, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and d != ".agents"]
+        for fname in files:
+            full = Path(root) / fname
+            try:
+                rel = full.relative_to(target).as_posix()
+            except ValueError:
+                continue
+            if is_sensitive_path(rel):
+                continue
+            try:
+                st = full.stat()
+            except OSError:  # agy-audit: ignore - skip vanishing temp files during snapshot scan
+                continue
+            cur_files[rel] = {"size": int(st.st_size), "mtime": round(st.st_mtime, 2)}
+            size_str = _format_human_size(int(st.st_size))
+            recents.append((st.st_mtime, f"- `{rel}` ({size_str})"))
+            old = prev_files.get(rel)
+            if old is None:
+                if prev_files:
+                    deltas.append((st.st_mtime, f"- `{rel}` ({size_str}) [new]"))
+            elif int(old.get("size", -1)) != int(st.st_size) or abs(float(old.get("mtime", 0)) - round(st.st_mtime, 2)) > 0.5:
+                deltas.append((st.st_mtime, f"- `{rel}` ({size_str}) [modified]"))
+
+    _save_json(snap_path, {"files": cur_files})
+    chosen = deltas if deltas else recents
+    chosen.sort(key=lambda item: item[0], reverse=True)
+    return [line for _, line in chosen[:max_items]]
+
+
 def _read_state_loop(state_path: Path) -> int:
-    """Return current integer loop sequence from STATE.md `Loop: #N` (0 if unset/missing)."""
+    """Return max integer loop sequence across STATE.md `Loop: #N` variants (0 if unset/missing)."""
     if not state_path.is_file():
         return 0
-    m = _STATE_LOOP_RE.search(_read_text_smart(state_path))
-    return int(m.group(1)) if m else 0
+    matches = [int(m.group(1)) for m in _STATE_LOOP_RE.finditer(_read_text_smart(state_path))]
+    return max(matches) if matches else 0
 
 
 def _bump_state_loop(state_path: Path) -> int:
-    """Increment `Loop: #N` in STATE.md (inserting after Branch:/# STATE if missing) and return new N."""
+    """Deduplicate all Loop: variants into ONE canonical `Loop: #NN` line and increment from max."""
     if not state_path.is_file():
         return 1
     text = _read_text_smart(state_path)
-    m = _STATE_LOOP_RE.search(text)
-    next_num = (int(m.group(1)) if m else 0) + 1
+    matches = [int(m.group(1)) for m in _STATE_LOOP_RE.finditer(text)]
+    next_num = (max(matches) if matches else 0) + 1
     loop_line = f"Loop: #{next_num:02d}"
-    if m:
-        updated = _STATE_LOOP_RE.sub(loop_line, text, count=1)
-    else:
-        lines = text.splitlines()
-        insert_at = 0
-        for idx, ln in enumerate(lines[:6]):
-            if ln.lstrip().startswith("#") or ln.lower().startswith("branch:"):
-                insert_at = idx + 1
-        lines.insert(insert_at, loop_line)
-        updated = "\n".join(lines).rstrip("\r\n") + "\n"
-    state_path.write_text(updated, encoding="utf-8")
+    # Strip every duplicate or markdown-formatted Loop: line before inserting ONE canonical line
+    cleaned_lines = [ln for ln in text.splitlines() if not _STATE_LOOP_RE.match(ln)]
+    insert_at = 0
+    for idx, ln in enumerate(cleaned_lines[:6]):
+        if ln.lstrip().startswith("#") or ln.lower().startswith("branch:"):
+            insert_at = idx + 1
+    cleaned_lines.insert(insert_at, loop_line)
+    state_path.write_text("\n".join(cleaned_lines).rstrip("\r\n") + "\n", encoding="utf-8")
     return next_num
 
 
@@ -3237,7 +3452,10 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
     if not dry_run:
         for entry in BRIDGE_GITIGNORE_ENTRIES:
             _ensure_ignore_entry(target, entry, ".gitignore")
-        for entry in GEMINIIGNORE_ENTRIES:
+        active_gemini = (
+            GEMINIIGNORE_SECRET_AND_DB_ENTRIES if _is_non_coding_profile(target) else GEMINIIGNORE_ENTRIES
+        )
+        for entry in active_gemini:
             _ensure_ignore_entry(target, entry, ".geminiignore")
         for entry in ANTIGRAVITYIGNORE_ENTRIES:
             _ensure_ignore_entry(target, entry, ".antigravityignore")

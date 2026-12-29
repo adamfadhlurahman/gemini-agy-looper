@@ -905,16 +905,28 @@ def _scan_sec008(target: Path, findings: list[Finding]) -> None:
         )
 
 
-def detect_project_profile(target: Path) -> str:
-    """Heuristically detect the closest SDLC roadmap profile for target."""
+NON_CODING_PROFILES = {"creative-media", "docs-office"}
+
+_CREATIVE_MEDIA_EXTS = {
+    ".mp4", ".mov", ".mkv", ".webm", ".avi", ".wav", ".mp3", ".m4a", ".aac",
+    ".psd", ".ai", ".fig", ".blend", ".prproj", ".aep", ".srt", ".ass",
+}
+_DOCS_OFFICE_EXTS = {
+    ".docx", ".doc", ".pdf", ".pptx", ".ppt", ".xlsx", ".xls",
+    ".odt", ".odp", ".ods", ".csv", ".tsv",
+}
+
+
+def detect_project_profile_with_confidence(target: Path) -> tuple[str, bool]:
+    """Detect closest coding or non-coding profile, plus confidence flag (False if empty/ambiguous)."""
     if (target / "pubspec.yaml").is_file() or (target / "app.json").is_file():
-        return "mobile-app"
+        return "mobile-app", True
 
     pkg_json = target / "package.json"
     pkg_text = _read_text_if_safe(pkg_json) if pkg_json.is_file() else ""
     pkg_low = (pkg_text or "").lower()
     if any(k in pkg_low for k in ('"expo"', '"react-native"')):
-        return "mobile-app"
+        return "mobile-app", True
 
     has_next = any((target / f).is_file() for f in ("next.config.js", "next.config.mjs", "next.config.ts"))
     has_web_framework = has_next or any(
@@ -924,25 +936,60 @@ def detect_project_profile(target: Path) -> str:
         (target / f).is_file() for f in ("prisma/schema.prisma", "drizzle.config.ts", "drizzle.config.js")
     ) or (target / "supabase").is_dir() or (target / "api").is_dir() or (target / "app" / "api").is_dir()
     if has_web_framework and has_backend_marker:
-        return "web-fullstack"
+        return "web-fullstack", True
     if has_web_framework:
-        return "web-fullstack" if any(k in pkg_low for k in ('"express"', '"fastify"', '"hono"', '"@supabase/', '"prisma"')) else "landing-static"
+        return ("web-fullstack" if any(k in pkg_low for k in ('"express"', '"fastify"', '"hono"', '"@supabase/', '"prisma"')) else "landing-static"), True
 
     pyproject = target / "pyproject.toml"
     py_low = (_read_text_if_safe(pyproject) or "").lower() if pyproject.is_file() else ""
     reqs_low = (_read_text_if_safe(target / "requirements.txt") or "").lower() if (target / "requirements.txt").is_file() else ""
     combined_py = py_low + "\n" + reqs_low
     if any(k in combined_py for k in ("fastapi", "flask", "django", "starlette", "litestar")):
-        return "api-backend"
+        return "api-backend", True
     if any(k in combined_py for k in ("torch", "tensorflow", "scikit-learn", "pandas", "polars", "jupyter", "langchain")):
-        return "data-ai"
+        return "data-ai", True
     if "[project.scripts]" in py_low or (target / "setup.py").is_file() or (target / "go.mod").is_file() and (target / "cmd").is_dir():
-        return "cli-script"
+        return "cli-script", True
     if (target / "go.mod").is_file() or (target / "Cargo.toml").is_file():
-        return "api-backend" if any(k in (_read_text_if_safe(target / "Cargo.toml") or "").lower() for k in ("axum", "actix", "rocket")) else "cli-script"
+        return ("api-backend" if any(k in (_read_text_if_safe(target / "Cargo.toml") or "").lower() for k in ("axum", "actix", "rocket")) else "cli-script"), True
     if (target / "index.html").is_file():
-        return "landing-static"
-    return "cli-script"
+        return "landing-static", True
+
+    # No strong coding manifest found -> inspect non-coding media/office markers
+    has_capcut_marker = False
+    media_count = 0
+    docs_count = 0
+    code_count = 0
+    for root, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and d != ".agents"]
+        for fname in files:
+            low = fname.lower()
+            if low in {"draft_content.json", "draft_meta_info.json"}:
+                has_capcut_marker = True
+                continue
+            ext = Path(fname).suffix.lower()
+            if ext in _CREATIVE_MEDIA_EXTS:
+                media_count += 1
+            elif ext in _DOCS_OFFICE_EXTS:
+                docs_count += 1
+            elif ext in {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".rb", ".php"}:
+                code_count += 1
+        if (media_count + docs_count + code_count) >= 200:
+            break
+
+    if has_capcut_marker or (media_count >= 2 and media_count >= docs_count):
+        return "creative-media", True
+    if docs_count >= 2 and docs_count > media_count:
+        return "docs-office", True
+    if code_count >= 1:
+        return "cli-script", True
+    return "cli-script", False
+
+
+def detect_project_profile(target: Path) -> str:
+    """Heuristically detect the closest coding or non-coding roadmap profile for target."""
+    profile, _ = detect_project_profile_with_confidence(target)
+    return profile
 
 
 def audit_project(
