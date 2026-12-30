@@ -8,7 +8,7 @@
 
 Stop burning **Antigravity (AGY)** quota on broad repo scans and 10-turn terminal debug loops. **`gemini-agy-looper`** turns **Gemini** (Desktop Task or Web) into your system architect, **guided SDLC project builder**, and root-cause debugger while **AGY** (or Claude Code / Cursor / Codex) executes focused edits over a hardened `.bridge/exchange/` contract—with **zero MCP bloat**, **zero extra API keys**, and **zero external pip dependencies**.
 
-> **Tested & Verified (v1.0.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, **8 profiles** (6 coding + `creative-media` & `docs-office` non-coding lean modes), `16` language skeleton extractors + 1-hop `--around`, `70/70` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
+> **Tested & Verified (v1.1.0):** `0` pip dependencies (pure Python 3.10+ stdlib), `17` subcommands (including `watch`, `audit --release`/`--staged`, `hook`, `upgrade`, `handoff --fresh`), `SEC-001`–`SEC-011` checks, **15 profiles** (6 coding + **9 non-coding** with Role Contracts), **auto-detected `AVAILABLE_TOOLS.md`** (secret-free plugins/skills/MCP names), **Gemini-First Pre-Flight Rule**, `16` language skeleton extractors + 1-hop `--around`, `75/75` unit tests, and cross-platform CI (Ubuntu & Windows, Python 3.10–3.13).
 
 ## Why Developers Switch to `gemini-agy-looper`
 
@@ -152,6 +152,11 @@ flowchart LR
 ---
 
 ## Complete Feature List
+
+### Gemini-First Rule, Auto Tool Discovery & 9 Non-Coding Profiles (`v1.1.0`)
+- **Gemini-First Pre-Flight Rule + Reverse Quota Guardrail**: Gemini stays read-only on source code while actively producing non-code inputs **first** (initial web images saved straight to target `public/images/` or `assets/`, inline `<svg>`, UX copy/i18n, web/API docs research, seed JSON, SQL drafts, regex/Excel formulas, scripts/SRT, docs/slide copy, and CI/Dockerfile drafts). If a brief still asks AGY to generate un-staged assets/copy/research, AGY pauses in 1 line to protect quota.
+- **Zero-Setup `AVAILABLE_TOOLS.md` Discovery**: `init` and `upgrade` automatically scan installed AGY/Claude/Cursor plugins, standalone skills, workspace-local skills, and **`mcpServers` key names only** (never reads `env`, `args`, `headers`, tokens, or OS usernames) into gitignored `.bridge/exchange/AVAILABLE_TOOLS.md` (`<= 60` lines; opt out via `--no-tools`; refresh via `pack-context --refresh-tools`). `pack-context` injects only the **top 12 profile-relevant tools** so token usage stays lean.
+- **15 Balanced Profiles (6 Coding + 9 Non-Coding with Role Contracts)**: `creative-media`, `docs-office`, `research-academic`, `spreadsheet-ops`, `content-marketing`, `knowledge-notes`, `automation-nocode`, `writing-publishing`, and `education-course`. Every non-coding profile ships a tailored 5-phase roadmap, smart auto-detection, dedicated `Mandatory Gate`, and explicit `Gemini Owns` / `AGY Owns` Role Split in `STYLE_LOCK.md` (`<= 40` lines).
 
 ### Non-Coding Lean Mode: Video, Design & Office Docs (`v1.0.0`)
 - **2 New Non-Coding Profiles (`creative-media` & `docs-office`)**: Auto-detected when no coding manifest is present (with explicit Turn-1 choice on empty folders). Stores `Profile: <name>` in `STATE.md`, skips `SEC-001..011` / `git init` / `Phase 3 Security` noise, switches `EXECUTION_BRIEF.md` to **5 lean blocks** (`Goal`, `Out of Scope`, `Inputs & Outputs`, `Creative / Quality Spec`, `Verify`), and swaps `DESIGN_TOKENS.md` for **`STYLE_LOCK.md`** (`<= 40` lines).

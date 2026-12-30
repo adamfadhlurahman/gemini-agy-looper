@@ -9,6 +9,7 @@ import re
 import subprocess
 
 from .redactor import find_secret_matches, redact_secrets
+from .roadmap import NON_CODING_PROFILES
 
 SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "INFO": 3}
 
@@ -905,16 +906,29 @@ def _scan_sec008(target: Path, findings: list[Finding]) -> None:
         )
 
 
-NON_CODING_PROFILES = {"creative-media", "docs-office"}
-
 _CREATIVE_MEDIA_EXTS = {
     ".mp4", ".mov", ".mkv", ".webm", ".avi", ".wav", ".mp3", ".m4a", ".aac",
     ".psd", ".ai", ".fig", ".blend", ".prproj", ".aep", ".srt", ".ass",
 }
-_DOCS_OFFICE_EXTS = {
-    ".docx", ".doc", ".pdf", ".pptx", ".ppt", ".xlsx", ".xls",
-    ".odt", ".odp", ".ods", ".csv", ".tsv",
-}
+_SHEET_EXTS = {".xlsx", ".xls", ".ods", ".csv", ".tsv"}
+_DOCS_OFFICE_EXTS = {".docx", ".doc", ".pdf", ".pptx", ".ppt", ".odt", ".odp"}
+_RESEARCH_EXTS = {".bib", ".ris", ".csl", ".sav", ".dta"}
+_RESEARCH_DIR_NAMES = {"skripsi", "thesis", "referensi", "references", "kajian", "literature"}
+_WRITING_DIR_NAMES = {"chapters", "manuscript", "naskah", "novel"}
+_AUTOMATION_DIR_NAMES = {"workflows", "automations", "n8n"}
+_AUDIO_NOTE_EXTS = {".m4a", ".mp3", ".wav", ".vtt"}
+
+
+def _looks_like_n8n_workflow(path: Path) -> bool:
+    if path.suffix.lower() != ".json":
+        return False
+    try:
+        if path.stat().st_size > 256 * 1024:
+            return False
+        text = path.read_text(encoding="utf-8", errors="replace")[:4096]
+    except OSError:
+        return False
+    return '"nodes"' in text and '"connections"' in text and '"typeVersion"' in text
 
 
 def detect_project_profile_with_confidence(target: Path) -> tuple[str, bool]:
@@ -955,32 +969,82 @@ def detect_project_profile_with_confidence(target: Path) -> tuple[str, bool]:
     if (target / "index.html").is_file():
         return "landing-static", True
 
-    # No strong coding manifest found -> inspect non-coding media/office markers
+    # Strong non-coding directory/marker checks
+    if (target / ".obsidian").is_dir():
+        return "knowledge-notes", True
+    if (target / "appsscript.json").is_file():
+        return "automation-nocode", True
+
     has_capcut_marker = False
+    has_automation_marker = False
+    has_research_marker = False
+    has_writing_marker = False
+    has_obsidian_marker = False
     media_count = 0
+    sheet_count = 0
     docs_count = 0
+    md_count = 0
+    audio_count = 0
     code_count = 0
     for root, dirs, files in os.walk(target):
+        root_low = Path(root).name.lower()
+        if root_low in _RESEARCH_DIR_NAMES:
+            has_research_marker = True
+        if root_low in _WRITING_DIR_NAMES and len(files) >= 2:
+            has_writing_marker = True
+        if root_low in _AUTOMATION_DIR_NAMES:
+            has_automation_marker = True
         dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and d != ".agents"]
         for fname in files:
             low = fname.lower()
             if low in {"draft_content.json", "draft_meta_info.json"}:
                 has_capcut_marker = True
                 continue
+            if low in {"glossary.md", "story_bible.md"}:
+                has_writing_marker = True
             ext = Path(fname).suffix.lower()
-            if ext in _CREATIVE_MEDIA_EXTS:
+            if ext in {".canvas", ".base"}:
+                has_obsidian_marker = True
+            elif ext in {".gs"} or (ext == ".json" and _looks_like_n8n_workflow(Path(root) / fname)):
+                has_automation_marker = True
+            elif ext in _RESEARCH_EXTS:
+                has_research_marker = True
+            elif ext == ".epub":
+                has_writing_marker = True
+            elif ext in _CREATIVE_MEDIA_EXTS:
                 media_count += 1
+                if ext in _AUDIO_NOTE_EXTS:
+                    audio_count += 1
+            elif ext in _SHEET_EXTS:
+                sheet_count += 1
             elif ext in _DOCS_OFFICE_EXTS:
                 docs_count += 1
+            elif ext == ".md":
+                md_count += 1
             elif ext in {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".rb", ".php"}:
                 code_count += 1
-        if (media_count + docs_count + code_count) >= 200:
+        if (media_count + sheet_count + docs_count + md_count + code_count) >= 200:
             break
 
-    if has_capcut_marker or (media_count >= 2 and media_count >= docs_count):
+    if has_obsidian_marker:
+        return "knowledge-notes", True
+    if has_capcut_marker:
         return "creative-media", True
-    if docs_count >= 2 and docs_count > media_count:
+    if has_automation_marker and code_count == 0:
+        return "automation-nocode", True
+    if has_research_marker:
+        return "research-academic", True
+    if has_writing_marker:
+        return "writing-publishing", True
+    total_office = docs_count + sheet_count
+    if media_count >= 2 and media_count >= total_office:
+        return "creative-media", True
+    if sheet_count >= 2 and sheet_count > docs_count and sheet_count > media_count:
+        return "spreadsheet-ops", True
+    if total_office >= 2:
         return "docs-office", True
+    if md_count >= 2 and audio_count >= 1:
+        return "knowledge-notes", True
     if code_count >= 1:
         return "cli-script", True
     return "cli-script", False

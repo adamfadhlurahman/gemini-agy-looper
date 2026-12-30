@@ -22,9 +22,88 @@ PROFILES: dict[str, str] = {
     "mobile-app": "Mobile apps (Flutter / React Native / Expo)",
     "data-ai": "Data pipelines, analytics, ML, and AI agent workflows",
     "landing-static": "Marketing sites, portfolios, and static docs (lean)",
-    "creative-media": "Video editing, CapCut/FFmpeg/Remotion, design & social media (non-coding)",
-    "docs-office": "Word/PDF/PPTX/Excel documents, reports, and research decks (non-coding)",
+    "creative-media": "Video editing, CapCut/FFmpeg/Remotion, design & audio (non-coding)",
+    "docs-office": "Word/PDF/PPTX reports, proposals, decks & SOPs (non-coding)",
+    "research-academic": "Theses, papers, literature reviews & citation-grounded research (non-coding)",
+    "spreadsheet-ops": "Excel/Sheets models, budgets, CSV cleaning & KPI dashboards (non-coding)",
+    "content-marketing": "Content calendars, ad/email/social copy, SEO & launch kits (non-coding)",
+    "knowledge-notes": "Course notes, transcripts, Obsidian vaults & Notion bases (non-coding)",
+    "automation-nocode": "n8n/Make/Zapier workflows, Apps Script & no-code ops (non-coding)",
+    "writing-publishing": "Books, e-books, scripts, game lore & long translations (non-coding)",
+    "education-course": "Syllabi, lesson modules, quizzes, rubrics & training decks (non-coding)",
 }
+
+NON_CODING_PROFILES: frozenset[str] = frozenset({
+    "creative-media",
+    "docs-office",
+    "research-academic",
+    "spreadsheet-ops",
+    "content-marketing",
+    "knowledge-notes",
+    "automation-nocode",
+    "writing-publishing",
+    "education-course",
+})
+
+ROLE_CONTRACTS: dict[str, dict[str, str]] = {
+    "creative-media": {
+        "gemini": "Hooks, VO script, beat sheet, SRT polish, initial images, B-roll keywords, campaign rules",
+        "agy": "FFmpeg/Remotion/CapCut JSON builds, previews, contact-sheet QA, resize/compression",
+        "gate": "Perceptual feel + Target-App Reality Check (CapCut Mobile / real player)",
+    },
+    "docs-office": {
+        "gemini": "Outline, clean prose, slide-by-slide copy, speaker notes, summary tables",
+        "agy": "officecli/python-docx/pptx/LaTeX builds, 300 DPI charts, page PNG visual QA",
+        "gate": "Readability, zero AI-slop + Target-App Reality Check (Word/PowerPoint/PDF)",
+    },
+    "research-academic": {
+        "gemini": "Research framing, synthesis, argument critique, academic style, citation drafts",
+        "agy": "Local PDF/table extraction, Python/R/Stata stats, DOCX/LaTeX build, citation existence check",
+        "gate": "Source Grounding: zero fabricated citations, prose numbers match tables",
+    },
+    "spreadsheet-ops": {
+        "gemini": "Sheet schema, all Excel/Sheets formulas, KPI rules, validation logic",
+        "agy": "Local openpyxl/pandas processing (data stays local), workbook charts, formula error audit",
+        "gate": "Formula & Reconciliation: zero hardcoded totals, sum checks pass, zero #REF!/#VALUE!",
+    },
+    "content-marketing": {
+        "gemini": "~90% producer: positioning, calendar, multi-channel copy, hashtags, initial visuals",
+        "agy": "Batch file naming/folders, image ratio conversion, Markdown/CSV/HTML template export",
+        "gate": "Brand & Platform Gate: char limits, platform rules, zero fabricated claims",
+    },
+    "knowledge-notes": {
+        "gemini": "Structured summaries, concept maps, quiz/flashcards, tag taxonomy",
+        "agy": "Local audio transcription, Markdown/Obsidian/Notion sync, broken [[wikilink]] check",
+        "gate": "Fidelity Gate: mark [unclear audio] instead of guessing; links & frontmatter valid",
+    },
+    "automation-nocode": {
+        "gemini": "Workflow mapping, JSON expressions, webhook schemas, retry/edge-case design",
+        "agy": "JSON/Apps Script validation, dry-run test payloads, zero hardcoded secret audit",
+        "gate": "Safety Gate: dry-run verified, idempotent trigger, secrets mapped to vault/env",
+    },
+    "writing-publishing": {
+        "gemini": "Chapter outlines, prose drafting, voice editing, nuanced translation, lore review",
+        "agy": "Cross-chapter glossary/name consistency scripts, EPUB/PDF/DOCX assembly, word counts",
+        "gate": "Continuity Gate: glossary, character names, timeline & voice stay consistent",
+    },
+    "education-course": {
+        "gemini": "Syllabus, lesson plans, rubrics, quiz banks + distractors + answer keys",
+        "agy": "PPTX/DOCX/PDF/CSV quiz assembly, formatting QA, scoring/key structural check",
+        "gate": "Alignment Gate: objectives match material & questions; answer keys verified",
+    },
+}
+
+
+def format_role_contract(profile: str) -> str:
+    """Return a compact 3-line Gemini vs AGY role contract for a non-coding profile."""
+    rc = ROLE_CONTRACTS.get(profile)
+    if not rc:
+        return ""
+    return (
+        f"- Gemini Owns: {rc['gemini']}\n"
+        f"- AGY Owns: {rc['agy']}\n"
+        f"- Mandatory Gate: {rc['gate']}"
+    )
 
 
 def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
@@ -126,6 +205,174 @@ def _build_phases(profile: str) -> tuple[RoadmapPhase, ...]:
                     ("P4.2", "Archive editable master copy cleanly"),
                 ),
             ),
+        )
+
+    if profile == "research-academic":
+        return (
+            RoadmapPhase(0, "Research Question & Standards", "Lock scope, methodology, and campus/journal rules.", (
+                ("P0.1", "Define research question, methodology, and target output (thesis/paper/policy brief)"),
+                ("P0.2", "Lock citation style (APA 7th/IEEE/Chicago), margins, and page/word caps"),
+            )),
+            RoadmapPhase(1, "Source Collection & Style Lock", "Verify primary sources before drafting claims.", (
+                ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (voice, citation style, format rules)"),
+                ("P1.2", "Inventory PDFs/datasets/transcripts (never place private IDs or bank records in folder)"),
+            )),
+            RoadmapPhase(2, "Analysis & Draft Synthesis", "Build evidence-backed tables, figures, and chapters.", (
+                ("P2.1", "Run local extraction/statistics (AGY) and synthesize findings (Gemini)"),
+                ("P2.2", "Draft chapters/sections linking every claim to real source keys"),
+            )),
+            RoadmapPhase(3, "Source Grounding & Reality Check", "Verify zero fabricated citations and accurate layout.", (
+                ("P3.1", "Source Grounding Gate: verify every citation exists in local sources and prose matches tables"),
+                ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): inspect rendered DOCX/PDF in real viewer"),
+            )),
+            RoadmapPhase(4, "Final Submission & Archive", "Deliver clean manuscript and bibliography.", (
+                ("P4.1", "Export final PDF/DOCX, check TOC/page numbers/orphan headings"),
+                ("P4.2", "Archive editable manuscript, bibliography, and replication outputs"),
+            )),
+        )
+
+    if profile == "spreadsheet-ops":
+        return (
+            RoadmapPhase(0, "Goal, Schema & Data Safety", "Define workbook purpose and protect sensitive data.", (
+                ("P0.1", "Confirm spreadsheet goal (budget/model/KPI/inventory), period, and target app (Excel/Sheets)"),
+                ("P0.2", "Keep sensitive financial/PII CSVs local-only; verify expected columns and units"),
+            )),
+            RoadmapPhase(1, "Structure & Formula Spec", "Design sheet layout and formulas before building.", (
+                ("P1.1", "Lock column schema, input vs calculation vs summary tabs, and `STYLE_LOCK.md`"),
+                ("P1.2", "Draft formulas, lookup keys, and validation rules (Gemini-first)"),
+            )),
+            RoadmapPhase(2, "Workbook Build & Cleaning", "Assemble sheets, charts, and cleaned data locally.", (
+                ("P2.1", "Clean input CSV/XLSX locally and populate structured workbook (no hardcoded totals)"),
+                ("P2.2", "Add conditional formatting, data validation, and summary charts"),
+            )),
+            RoadmapPhase(3, "Formula Audit & Reality Check", "Reconcile totals and test inside Excel/Sheets.", (
+                ("P3.1", "Reconciliation Gate: zero `#REF!`/`#DIV/0!`/`#VALUE!`, sum checks match raw inputs"),
+                ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): open workbook in Excel/Sheets and verify formulas"),
+            )),
+            RoadmapPhase(4, "Export & Handover", "Deliver clean workbook with clear usage notes.", (
+                ("P4.1", "Protect summary formulas and verify print/PDF view if shared"),
+                ("P4.2", "Include brief assumptions/legend note for future edits"),
+            )),
+        )
+
+    if profile == "content-marketing":
+        return (
+            RoadmapPhase(0, "Audience, Positioning & Channels", "Define who you speak to and platform constraints.", (
+                ("P0.1", "Lock audience, offer/angle, primary CTA, and target channels (IG/TikTok/X/Email/SEO)"),
+                ("P0.2", "List platform rules (character limits, aspect ratios, campaign hashtags, banned claims)"),
+            )),
+            RoadmapPhase(1, "Voice Lock & Asset Prep", "Keep Gemini producing ~90% of creative assets & copy.", (
+                ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (brand voice, forbidden clichés, visual accent)"),
+                ("P1.2", "Generate initial visual assets in Gemini Task and save straight to target `assets/` folder"),
+            )),
+            RoadmapPhase(2, "Copy & Calendar Production", "Draft full multi-channel content batch.", (
+                ("P2.1", "Create content calendar, hooks, captions, threads, emails, or SEO outlines (Gemini-first)"),
+                ("P2.2", "Organize, batch-rename, resize, and export files/templates (AGY)"),
+            )),
+            RoadmapPhase(3, "Brand & Platform Check", "Catch AI-slop, over-length copy, and weak claims.", (
+                ("P3.1", "Brand & Platform Gate: verify char limits, grounded claims, CTA clarity, and zero AI clichés"),
+                ("P3.2", "Preview final assets & copy formatting in target platform/mobile view"),
+            )),
+            RoadmapPhase(4, "Publish Pack & Tracking", "Bundle ready-to-post deliverables.", (
+                ("P4.1", "Finalize upload folder with paired assets + captions/UTM links"),
+                ("P4.2", "Note key metric to review after publishing"),
+            )),
+        )
+
+    if profile == "knowledge-notes":
+        return (
+            RoadmapPhase(0, "Scope & Capture Format", "Define vault/notebook goal and note schema.", (
+                ("P0.1", "Confirm note system (Obsidian/Notion/Markdown), topic scope, and desired depth"),
+                ("P0.2", "List source materials (slides, PDFs, audio recordings, transcripts)"),
+            )),
+            RoadmapPhase(1, "Taxonomy & Fidelity Rules", "Lock naming, tags, and anti-hallucination rules.", (
+                ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (template, frontmatter keys, tag taxonomy)"),
+                ("P1.2", "Enforce fidelity rule: mark unclear audio/source gaps as `[unclear]` instead of guessing"),
+            )),
+            RoadmapPhase(2, "Ingest, Summarize & Link", "Process sources cleanly into interconnected notes.", (
+                ("P2.1", "Transcribe/extract local audio or PDFs (AGY) and synthesize structured notes (Gemini)"),
+                ("P2.2", "Create concept links, summaries, and practice flashcards/questions"),
+            )),
+            RoadmapPhase(3, "Fidelity & Link Integrity Check", "Audit accuracy and vault health.", (
+                ("P3.1", "Fidelity Gate: spot-check key facts/quotes against original slides or recordings"),
+                ("P3.2", "Link Check: verify zero broken `[[wikilinks]]`, valid frontmatter, and clean tags"),
+            )),
+            RoadmapPhase(4, "Sync & Review Routine", "Finalize publish/sync to vault or Notion.", (
+                ("P4.1", "Sync final notes to Obsidian vault / Notion database and verify layout"),
+                ("P4.2", "Save concise index/MOC note for quick exam or meeting review"),
+            )),
+        )
+
+    if profile == "automation-nocode":
+        return (
+            RoadmapPhase(0, "Trigger, Goal & Platform", "Map the workflow before building nodes.", (
+                ("P0.1", "Define trigger, actions, destination apps, and target tool (n8n/Make/Zapier/Apps Script)"),
+                ("P0.2", "List failure cases (duplicates, rate limits, malformed payloads, downtime)"),
+            )),
+            RoadmapPhase(1, "Data Mapping & Credential Plan", "Separate logic JSON from secrets.", (
+                ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (naming, retry limits, env/vault credential names)"),
+                ("P1.2", "Map webhook/JSON payloads and confirm zero hardcoded keys or tokens in exports"),
+            )),
+            RoadmapPhase(2, "Workflow & Script Assembly", "Build minimal, testable automation slices.", (
+                ("P2.1", "Draft workflow expressions, transform logic, and retry handling (Gemini-first)"),
+                ("P2.2", "Validate JSON/Apps Script syntax and build sanitized sample test payloads (AGY)"),
+            )),
+            RoadmapPhase(3, "Dry-Run & Safety Gate", "Test idempotency and secret hygiene before turning on.", (
+                ("P3.1", "Safety Gate: verify dry-run output, duplicate-event protection, and zero exported secrets"),
+                ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): import & test 1x inside live n8n/Make/Apps Script"),
+            )),
+            RoadmapPhase(4, "Activate & Monitor", "Enable safely with rollback and alerts.", (
+                ("P4.1", "Enable error notification path and verify first real trigger end-to-end"),
+                ("P4.2", "Keep sanitized workflow backup export and brief runbook"),
+            )),
+        )
+
+    if profile == "writing-publishing":
+        return (
+            RoadmapPhase(0, "Premise, Reader & Voice", "Lock narrative promise and publishing target.", (
+                ("P0.1", "Define genre/topic, target reader, word-count goal, and format (EPUB/PDF/DOCX/serial)"),
+                ("P0.2", "Outline arc, core chapters, or scene/dialogue structure"),
+            )),
+            RoadmapPhase(1, "Glossary, Bible & Voice Lock", "Prevent continuity drift across long manuscripts.", (
+                ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (POV, tense, voice, forbidden AI clichés)"),
+                ("P1.2", "Create/update glossary (names, terms, dates, timeline rules) before drafting"),
+            )),
+            RoadmapPhase(2, "Draft & Edit Chapters", "Work slice-by-slice keeping context tight.", (
+                ("P2.1", "Draft/translate/edit chapters sequentially referencing glossary & previous summary"),
+                ("P2.2", "Track word counts and chapter status in `STATE.md`"),
+            )),
+            RoadmapPhase(3, "Continuity & Reality Check", "Catch retcons, name drift, and layout issues.", (
+                ("P3.1", "Continuity Gate: run cross-chapter glossary/term/timeline check (zero silent drift)"),
+                ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): inspect EPUB/PDF/DOCX on real reader/device"),
+            )),
+            RoadmapPhase(4, "Proof & Publish Pack", "Export clean master files and blurb.", (
+                ("P4.1", "Export final master + TOC/page checks and save backup manuscript"),
+                ("P4.2", "Prepare blurb, metadata, and launch excerpt"),
+            )),
+        )
+
+    if profile == "education-course":
+        return (
+            RoadmapPhase(0, "Learners, Outcomes & Format", "Anchor teaching design to measurable outcomes.", (
+                ("P0.1", "Define learner level, session count/duration, and measurable learning objectives"),
+                ("P0.2", "Confirm output pack (syllabus, slides, handouts, quizzes, rubric, grading sheet)"),
+            )),
+            RoadmapPhase(1, "Curriculum Map & Style Lock", "Ensure smooth progression across modules.", (
+                ("P1.1", "Populate `.bridge/exchange/STYLE_LOCK.md` (pedagogy tone, slide density, citation rules)"),
+                ("P1.2", "Map objectives -> modules -> activities -> assessments before generating content"),
+            )),
+            RoadmapPhase(2, "Content & Assessment Build", "Generate grounded lessons and practice items.", (
+                ("P2.1", "Draft lesson scripts, examples, rubrics, and quiz banks with answer keys (Gemini-first)"),
+                ("P2.2", "Assemble PPTX/DOCX/PDF/CSV quiz imports and diagrams (AGY)"),
+            )),
+            RoadmapPhase(3, "Alignment & Answer-Key Check", "Audit accuracy and real classroom readability.", (
+                ("P3.1", "Alignment Gate: verify every question maps to an objective and answer keys are correct"),
+                ("P3.2", "Target-App Reality Check (`APPROVED_SHIP`): open slides/handouts in PowerPoint/Word/LMS"),
+            )),
+            RoadmapPhase(4, "Delivery & Feedback Loop", "Ship instructor + student versions cleanly.", (
+                ("P4.1", "Separate student pack (no answer keys!) from instructor master pack"),
+                ("P4.2", "Archive editable sources for next cohort updates"),
+            )),
         )
 
     if profile == "landing-static":

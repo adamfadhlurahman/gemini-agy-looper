@@ -2013,6 +2013,168 @@ class BridgeCLITests(unittest.TestCase):
             self.assertIn(marker, arch)
         self.assertNotIn("—", arch)
 
+    def test_v110_all_15_profiles_and_role_contracts(self) -> None:
+        from gemini_agy_bridge import roadmap
+        expected_non_coding = {
+            "creative-media",
+            "docs-office",
+            "research-academic",
+            "spreadsheet-ops",
+            "content-marketing",
+            "knowledge-notes",
+            "automation-nocode",
+            "writing-publishing",
+            "education-course",
+        }
+        self.assertEqual(roadmap.NON_CODING_PROFILES, expected_non_coding)
+        self.assertEqual(len(roadmap.PROFILES), 15)
+        for prof in roadmap.PROFILES:
+            md = roadmap.render_roadmap(prof)
+            self.assertIn(f"# PROJECT_ROADMAP ({prof})", md)
+            if prof in roadmap.NON_CODING_PROFILES:
+                rc = roadmap.format_role_contract(prof)
+                self.assertIn("Gemini Owns:", rc)
+                self.assertIn("AGY Owns:", rc)
+                self.assertIn("Mandatory Gate:", rc)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "research-academic", "--no-tools"]), 0)
+            sl_text = (t / ".bridge" / "exchange" / "STYLE_LOCK.md").read_text(encoding="utf-8")
+            self.assertLessEqual(len(sl_text.splitlines()), 40)
+            self.assertIn("## Role Split (`research-academic`)", sl_text)
+            self.assertFalse(cli._is_style_lock_populated(sl_text))
+            brief = (t / ".bridge" / "exchange" / "EXECUTION_BRIEF.md").read_text(encoding="utf-8")
+            self.assertIn("## Pre-Staged by Gemini", brief)
+            self.assertIn("Recommended AGY Tools:", brief)
+            self.assertFalse((t / ".bridge" / "exchange" / "AVAILABLE_TOOLS.md").exists())
+
+    def test_v110_non_coding_detection_expanded(self) -> None:
+        from gemini_agy_bridge import security
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / ".obsidian").mkdir()
+            self.assertEqual(security.detect_project_profile_with_confidence(t), ("knowledge-notes", True))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "appsscript.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(security.detect_project_profile_with_confidence(t), ("automation-nocode", True))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "flow.json").write_text('{"nodes":[],"connections":{},"typeVersion":2}', encoding="utf-8")
+            self.assertEqual(security.detect_project_profile_with_confidence(t), ("automation-nocode", True))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "refs.bib").write_text("@article{a}", encoding="utf-8")
+            self.assertEqual(security.detect_project_profile_with_confidence(t), ("research-academic", True))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "glossary.md").write_text("# Glossary\n", encoding="utf-8")
+            self.assertEqual(security.detect_project_profile_with_confidence(t), ("writing-publishing", True))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "budget.xlsx").write_bytes(b"x")
+            (t / "sales.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+            self.assertEqual(security.detect_project_profile_with_confidence(t), ("spreadsheet-ops", True))
+
+    def test_v110_tools_scanner_secret_free_and_profile_relevance(self) -> None:
+        from gemini_agy_bridge import tools
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            fake_home = base / "secret_username_home"
+            proj = base / "proj"
+            proj.mkdir()
+
+            p_dir = fake_home / ".gemini" / "config" / "plugins" / "antislop"
+            (p_dir / "skills" / "antislop-ui").mkdir(parents=True)
+            (p_dir / "skills" / "antislop-ui" / "SKILL.md").write_text("---\nname: antislop-ui\ndescription: Visual UI checks.\n---\n", encoding="utf-8")
+            (p_dir / "plugin.json").write_text('{"name":"antislop","description":"Anti-slop UI quality rules and checks"}', encoding="utf-8")
+
+            s_dir = fake_home / ".gemini" / "config" / "skills" / "zotero-helper"
+            s_dir.mkdir(parents=True)
+            (s_dir / "SKILL.md").write_text("---\nname: zotero-helper\ndescription: Search Zotero citations and PDFs.\n---\nBODY SECRET SHOULD NOT READ", encoding="utf-8")
+
+            mcp_cfg = fake_home / ".gemini" / "config" / "mcp_config.json"
+            mcp_cfg.write_text(
+                '{"mcpServers":{"capcut-windows":{"command":"python","env":{"API_KEY":"sk-super-secret-value-9999"}},"zotero":{"url":"https://private.internal/tok=abc"}}}',
+                encoding="utf-8",
+            )
+
+            inv = tools.scan_installed_tools(proj, home_dir=fake_home, check_agy_cli=False)
+            md = tools.render_available_tools_md(inv)
+            self.assertLessEqual(len(md.splitlines()), 60)
+            self.assertIn("`antislop`", md)
+            self.assertIn("`zotero-helper`", md)
+            self.assertIn("`capcut-windows`", md)
+            self.assertIn("`zotero`", md)
+            # Strict secret & username leak guards
+            self.assertNotIn("sk-super-secret-value-9999", md)
+            self.assertNotIn("private.internal", md)
+            self.assertNotIn("secret_username_home", md)
+            self.assertNotIn("BODY SECRET SHOULD NOT READ", md)
+
+            research_top = tools.select_relevant_tools(inv, "research-academic")
+            self.assertTrue(any("zotero" in x for x in research_top))
+            media_top = tools.select_relevant_tools(inv, "creative-media")
+            self.assertTrue(any("capcut-windows" in x for x in media_top))
+
+    def test_v110_init_pack_context_and_review_gate_with_tools(self) -> None:
+        from gemini_agy_bridge import tools
+
+        fake_inv = tools.ToolInventory(
+            plugins=[tools.ToolEntry("canva", "plugin", "enabled", "Create Canva designs", 4)],
+            standalone_skills=[tools.ToolEntry("officecli", "skill", "installed", "Edit Office docs")],
+            mcp_servers=[tools.ToolEntry("capcut-windows", "mcp", "mcp")],
+            workspace_skills=[],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            with mock.patch.object(cli, "scan_installed_tools", return_value=fake_inv):
+                self.assertEqual(cli.main(["init", "--target", str(t), "--profile", "creative-media"]), 0)
+            tools_md = t / ".bridge" / "exchange" / "AVAILABLE_TOOLS.md"
+            self.assertTrue(tools_md.is_file())
+            self.assertIn("`capcut-windows`", tools_md.read_text(encoding="utf-8"))
+            self.assertIn(".bridge/exchange/AVAILABLE_TOOLS.md", (t / ".gitignore").read_text(encoding="utf-8"))
+
+            with (
+                mock.patch.object(cli, "scan_installed_tools", return_value=fake_inv),
+                mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")),
+            ):
+                self.assertEqual(cli.main(["pack-context", "--target", str(t)]), 0)
+            ctx = (t / ".bridge" / "exchange" / "PROJECT_CONTEXT.md").read_text(encoding="utf-8")
+            self.assertIn("## Non-Coding Role Contract (`creative-media`)", ctx)
+            self.assertIn("## Relevant AGY Tools (Top Match for Profile)", ctx)
+            self.assertIn("`capcut-windows` [MCP]", ctx)
+
+            with mock.patch.object(cli, "copy_to_clipboard", return_value=(True, "mock")):
+                self.assertEqual(cli.main(["pack-state", "--target", str(t), "--review"]), 0)
+            rev = (t / ".bridge" / "exchange" / "REVIEW_PACKET.md").read_text(encoding="utf-8")
+            self.assertIn("Profile Gate (`creative-media`)", rev)
+
+    def test_v110_skill_sync_gemini_first_and_reverse_guardrail(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        pairs = (
+            ("gemini-skill/agy-architect/SKILL.md", "gemini_agy_bridge/assets/gemini/SKILL.md"),
+            (".agents/skills/agy-bridge/SKILL.md", "gemini_agy_bridge/assets/agents/agy/SKILL.md"),
+        )
+        for s, d in pairs:
+            self.assertEqual((repo_root / s).read_bytes(), (repo_root / d).read_bytes())
+        arch = (repo_root / "gemini-skill/agy-architect/SKILL.md").read_text(encoding="utf-8")
+        bridge = (repo_root / ".agents/skills/agy-bridge/SKILL.md").read_text(encoding="utf-8")
+        for m in ("Gemini-First Pre-Flight Rule", "AVAILABLE_TOOLS.md", "Pre-Staged by Gemini", "automation-nocode", "writing-publishing", "education-course", "research-academic", "spreadsheet-ops", "content-marketing", "knowledge-notes"):
+            self.assertIn(m, arch)
+        self.assertIn("Reverse Quota Guardrail", bridge)
+        self.assertIn("--refresh-tools", bridge)
+        self.assertNotIn("—", arch)
+        self.assertNotIn("—", bridge)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,10 @@
 ## Target Files
 - `path/to/file.py` - what changes here.
 
+## Pre-Staged by Gemini (Optional)
+- Assets/copy/SVG/seed JSON/SQL drafts already prepared (e.g., images saved directly by user to `public/images/` or inline text below).
+- Recommended AGY Tools: `<max 1-3 relevant tools from AVAILABLE_TOOLS.md, or none>`
+
 ## Contracts / Schemas
 - Define exact function signatures, CLI flags, data schemas, or API shapes.
 - For UI slices, reference `.bridge/exchange/DESIGN_TOKENS.md` (and `Design Spec Source` if set) using local `antislop` rules; focus on UX flows, hierarchy, responsiveness, and required states (`loading`, `empty`, `error`, `disabled`, `focus-visible`).

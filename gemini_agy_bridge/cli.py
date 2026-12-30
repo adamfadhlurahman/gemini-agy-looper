@@ -19,7 +19,9 @@ from .clipboard import copy_to_clipboard, detect_clipboard_tool, read_from_clipb
 from .redactor import filter_sensitive_diff, is_data_path, is_excluded_path, is_sensitive_path, redact_secrets
 from .roadmap import (
     PROFILES as ROADMAP_PROFILES,
+    ROLE_CONTRACTS,
     format_active_phase,
+    format_role_contract,
     format_status as format_roadmap_status,
     render_roadmap,
     toggle_item as toggle_roadmap_item,
@@ -34,6 +36,11 @@ from .security import (
     format_audit_text,
 )
 from .skeleton import extract_skeleton, resolve_neighborhood
+from .tools import (
+    render_available_tools_md,
+    scan_installed_tools,
+    select_relevant_tools,
+)
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 ASSETS_ROOT = PACKAGE_ROOT / "assets"
@@ -60,6 +67,7 @@ EXCHANGE_FILES = (
     "HANDOFF_LATEST.md",
     "DESIGN_TOKENS.md",
     "STYLE_LOCK.md",
+    "AVAILABLE_TOOLS.md",
 )
 
 STATEFUL_EXCHANGE_FILES = (
@@ -92,13 +100,17 @@ NON_CODING_BRIEF_TEMPLATE = """# EXECUTION_BRIEF
 ## Out of Scope
 - List 1-2 items NOT to touch in this pass.
 
+## Pre-Staged by Gemini (Optional)
+- Already prepared assets/copy/formulas/scripts saved to target folder or inline (leave blank if N/A).
+- Recommended AGY Tools: `<max 1-3 relevant tools from AVAILABLE_TOOLS.md, or none>`
+
 ## Inputs & Outputs
 - Inputs: `<source files, media, PDF, spreadsheet, or references>`
 - Outputs: `<target draft/export path>`
 
 ## Creative / Quality Spec
 - Follow `.bridge/exchange/STYLE_LOCK.md` (tone, fonts, safe zones/margins, platform/contest rules).
-- Note any specific timing, layout, citation, or visual adjustments for this slice.
+- Note any specific timing, layout, citation, formula, or visual adjustments for this slice.
 
 ## Verify
 ```bash
@@ -125,6 +137,7 @@ BRIDGE_GITIGNORE_ENTRIES = (
     ".bridge/exchange/ERROR_PACKET.md",
     ".bridge/exchange/PROJECT_CONTEXT.md",
     ".bridge/exchange/REVIEW_PACKET.md",
+    ".bridge/exchange/AVAILABLE_TOOLS.md",
     ".bridge/internal/",
     ".bridge/run.py",
 )
@@ -592,13 +605,24 @@ def cmd_init(args: argparse.Namespace) -> int:
         else:
             print(
                 "- Folder is empty or ambiguous; choose mode explicitly via "
-                "`--profile web-fullstack|cli-script|creative-media|docs-office` "
+                "`--profile web-fullstack|cli-script|creative-media|docs-office|research-academic|"
+                "spreadsheet-ops|content-marketing|knowledge-notes|automation-nocode|writing-publishing|education-course` "
                 "(or tell @agy-architect what you are building in Turn 1)."
             )
     if design_tokens_created:
         print(f"- Created UI design tokens template: {exchange_dir / 'DESIGN_TOKENS.md'}")
     if style_lock_created:
         print(f"- Created non-coding style lock template: {exchange_dir / 'STYLE_LOCK.md'}")
+    tools_manifest_note = ""
+    if not bool(getattr(args, "no_tools", False)):
+        inv = scan_installed_tools(target)
+        tools_path = exchange_dir / "AVAILABLE_TOOLS.md"
+        tools_path.write_text(render_available_tools_md(inv), encoding="utf-8")
+        tc = inv.counts()
+        tools_manifest_note = (
+            f"- Generated .bridge/exchange/AVAILABLE_TOOLS.md "
+            f"({tc['plugins']} plugins, {tc['skills']} skills, {tc['mcps']} MCPs, {tc['workspace']} local)"
+        )
 
     # Archive deprecated .agents/workflows/bridge-*.md if upgrading from an older install
     archived_workflows: list[str] = []
@@ -637,6 +661,9 @@ def cmd_init(args: argparse.Namespace) -> int:
             f"[INFO] Non-coding profile `{effective_profile}` active: secrets (.env/keys) and raw DBs stay blocked, "
             "while working docs (.pdf/.docx/.pptx/.xlsx/.csv/.srt) remain readable. Never place IDs or bank statements in this folder."
         )
+        rc_text = format_role_contract(effective_profile)
+        if rc_text:
+            print(rc_text)
 
     print(f"Initialized gemini-agy-looper in {target}")
     print(f"- Agents configured: {', '.join(agents)} ({len(installed_paths)} file(s))")
@@ -644,6 +671,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         "- .bridge/exchange/ (safe folder for Gemini Task) + .bridge/internal/ "
         "+ .bridge/run.py shim ready"
     )
+    if tools_manifest_note:
+        print(tools_manifest_note)
     if migrated_legacy:
         print(f"- Migrated legacy .bridge/ layout ({len(migrated_legacy)} item(s))")
     if roadmap_created:
@@ -1556,6 +1585,31 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
     files_block = "\n\n".join(file_sections) if file_sections else "(no files selected)"
 
     ctx_tag = _format_handoff_tag(_bump_state_loop(state_path), "A->G", "CTX")
+    active_profile = _read_state_profile(state_path)
+    role_contract_section = ""
+    if active_profile in NON_CODING_PROFILES:
+        rc_body = format_role_contract(active_profile)
+        if rc_body:
+            role_contract_section = (
+                f"\n## Non-Coding Role Contract (`{active_profile}`)\n"
+                f"{rc_body}\n"
+            )
+    tools_section = ""
+    if not bool(getattr(args, "no_tools", False)):
+        tools_path = _exchange_dir(target) / "AVAILABLE_TOOLS.md"
+        if bool(getattr(args, "refresh_tools", False)) or not tools_path.is_file():
+            inv = scan_installed_tools(target)
+            if _bridge_dir(target).is_dir():
+                tools_path.write_text(render_available_tools_md(inv), encoding="utf-8")
+        else:
+            inv = scan_installed_tools(target)
+        top_tools = select_relevant_tools(inv, active_profile or None, limit=12)
+        if top_tools:
+            tools_section = (
+                "\n## Relevant AGY Tools (Top Match for Profile)\n"
+                f"- {', '.join(top_tools)}\n"
+                "- Full secret-free list: `.bridge/exchange/AVAILABLE_TOOLS.md` (Gemini-First applies: use AGY tools only for local execution/QA/extraction).\n"
+            )
     raw_packet = (
         "# PROJECT_CONTEXT\n\n"
         f"**Handoff Tag:** `{ctx_tag}`\n\n"
@@ -1563,8 +1617,10 @@ def cmd_pack_context(args: argparse.Namespace) -> int:
         f"```text\n{tree_text}\n```\n\n"
         "## Current State (.bridge/exchange/STATE.md)\n"
         f"```markdown\n{state_text}\n```\n"
+        f"{role_contract_section}"
         f"{roadmap_section}"
-        f"{design_tokens_section}\n"
+        f"{design_tokens_section}"
+        f"{tools_section}\n"
         f"## Key Files\n{files_block}\n"
         f"{neighbor_section}"
     )
@@ -1684,8 +1740,12 @@ def cmd_pack_state(args: argparse.Namespace) -> int:
             budget -= len(block)
 
         if non_coding:
+            active_prof = _read_state_profile(state_path)
+            rc_gate = ROLE_CONTRACTS.get(active_prof, {}).get("gate", "")
+            gate_line = f"- Profile Gate (`{active_prof}`): {rc_gate}\n" if rc_gate else ""
             audit_section = (
                 "\n## End-User & Target-App Gate (Non-Coding Profile)\n"
+                f"{gate_line}"
                 "- Perceptual check: verify readability, aesthetics, pacing, and zero AI-slop feel.\n"
                 "- Reality check: mark `VERIFIED_LOCAL` (script/preview OK) vs `APPROVED_SHIP` (opened inside target app).\n"
             )
@@ -2666,6 +2726,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             "(use notify-only `agy-looper watch` or manual mode; no CLI needed for either)."
         )
 
+    inv = scan_installed_tools(target)
+    tc = inv.counts()
+    tools_file = exchange_dir / "AVAILABLE_TOOLS.md"
+    tools_state = "manifest ready" if tools_file.is_file() else "run `upgrade` or `pack-context --refresh-tools`"
+    print(
+        f"[INFO] Installed tools: {tc['plugins']} plugins ({tc['plugins_enabled']} enabled, "
+        f"{tc['plugins_disabled']} disabled), {tc['skills']} standalone skills, "
+        f"{tc['mcps']} MCP servers, {tc['workspace']} local ({tools_state})."
+    )
+
     return 0
 
 
@@ -3096,7 +3166,17 @@ def _maybe_create_style_lock(target: Path, profile: str, *, force: bool = False)
     if dst.exists() and not force:
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
+    text = _read_text_smart(src)
+    rc = ROLE_CONTRACTS.get(profile)
+    if rc:
+        role_block = (
+            f"\n## Role Split (`{profile}`)\n"
+            f"- Gemini Owns: {rc['gemini']}\n"
+            f"- AGY Owns: {rc['agy']}\n"
+            f"- Mandatory Gate: {rc['gate']}\n"
+        )
+        text = text.rstrip() + "\n" + role_block
+    dst.write_text(text, encoding="utf-8")
     return True
 
 
@@ -3104,9 +3184,13 @@ def _is_style_lock_populated(text: str) -> bool:
     """Return True when STYLE_LOCK.md has at least one non-placeholder rule or hex color."""
     if _REAL_HEX_RE.search(text):
         return True
+    in_role_split = False
     for line in text.splitlines():
         s = line.strip()
-        if not s.startswith("- ") or ":" not in s:
+        if s.startswith("## "):
+            in_role_split = s.lower().startswith("## role split")
+            continue
+        if in_role_split or not s.startswith("- ") or ":" not in s:
             continue
         label, raw_val = s.split(":", 1)
         if "palette" in label.lower():
@@ -3469,6 +3553,12 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
                         legacy_file.rename(backup_file)
                     else:
                         legacy_file.unlink()
+        if not bool(getattr(args, "no_tools", False)):
+            inv = scan_installed_tools(target)
+            (exchange_dir / "AVAILABLE_TOOLS.md").write_text(
+                render_available_tools_md(inv), encoding="utf-8"
+            )
+            updated_files.append(".bridge/exchange/AVAILABLE_TOOLS.md")
 
     preserved = [name for name in STATEFUL_EXCHANGE_FILES if (exchange_dir / name).exists()]
     if (internal_dir / "metrics.json").exists():
@@ -3624,6 +3714,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip creating ROADMAP.md (ideal when adopting looper mid-project or on an already-released app).",
     )
+    p_init.add_argument(
+        "--no-tools",
+        action="store_true",
+        help="Skip generating .bridge/exchange/AVAILABLE_TOOLS.md (installed plugins/skills/MCP names).",
+    )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing .bridge/ files.")
     p_init.set_defaults(func=cmd_init)
 
@@ -3636,6 +3731,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent",
         default="auto",
         help="Agent profile(s): auto, agy, claude, cursor, codex, all, or comma-separated (default: auto).",
+    )
+    p_upg.add_argument(
+        "--no-tools",
+        action="store_true",
+        help="Skip refreshing .bridge/exchange/AVAILABLE_TOOLS.md.",
     )
     p_upg.add_argument("--dry-run", action="store_true", help="Preview files to update without writing.")
     p_upg.set_defaults(func=cmd_upgrade)
@@ -3663,6 +3763,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--skeleton",
         action="store_true",
         help="Compress source files into AST/regex signatures (classes, functions, routes).",
+    )
+    p_ctx.add_argument(
+        "--refresh-tools",
+        action="store_true",
+        help="Re-scan installed plugins/skills/MCP names and overwrite .bridge/exchange/AVAILABLE_TOOLS.md.",
+    )
+    p_ctx.add_argument(
+        "--no-tools",
+        action="store_true",
+        help="Skip injecting relevant installed AGY tools into PROJECT_CONTEXT.md.",
     )
     p_ctx.add_argument("--out", help="Optional path to also write the context packet.")
     p_ctx.add_argument("--no-redact", action="store_true", help="Disable automatic secret redaction.")

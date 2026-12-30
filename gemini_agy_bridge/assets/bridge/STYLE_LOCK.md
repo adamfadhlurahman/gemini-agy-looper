@@ -1,6 +1,6 @@
 # STYLE_LOCK (<= 40 lines)
 
-> Single source of truth for non-coding consistency (`creative-media` / `docs-office`). Reference this file instead of repeating rules in every brief.
+> Single source of truth for non-coding consistency across all 9 non-coding profiles. Reference this file instead of repeating rules in every brief.
 
 ## Audience & Goal
 - Audience: `<target viewer / reader>`
